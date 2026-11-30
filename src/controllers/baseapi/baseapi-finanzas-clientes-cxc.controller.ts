@@ -25,6 +25,7 @@ import {
     guardarConfigClienteCxc,
     guardarContactoClienteCxc,
     listarClientesCxc,
+    obtenerAvisosClienteCxc,
     obtenerFichaClienteCxc,
 } from "../../service/baseapi/finanzas/clientes-cxc.service.js";
 
@@ -62,6 +63,16 @@ export async function getFichaClienteCxc(req: Request, res: Response) {
         const ficha = await obtenerFichaClienteCxc(String(req.params.rut ?? ""), await documentosAmbasEmpresas(false));
 
         return res.json({ ok: true, data: ficha });
+    } catch (error) {
+        return responderError(res, error);
+    }
+}
+
+/** GET /cxc/clientes/:rut/avisos: receptores activos y destinatarios del «Pago recibido». */
+export async function getAvisosClienteCxc(req: Request, res: Response) {
+    try {
+        const avisos = await obtenerAvisosClienteCxc(String(req.params.rut ?? ""));
+        return res.json({ ok: true, data: avisos });
     } catch (error) {
         return responderError(res, error);
     }

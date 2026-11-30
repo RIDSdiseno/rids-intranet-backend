@@ -17,6 +17,7 @@ import { z } from "zod";
 import { prisma, prismaBase } from "../../lib/prisma.js";
 import {
     VIGENCIA_CODIGO_HORAS,
+    corteVencido,
     generarCodigoInstalacion,
     generarTokenAgente,
     hashSecreto,
@@ -123,12 +124,65 @@ export async function registrarAgente(req: Request, res: Response) {
             return;
         }
 
-        const equipo = await buscarEquipoPorIdentidad(body.serial, body.hardwareId);
+        /* Fecha de corte: después, los agentes antiguos se reinstalan con código */
+        if (corteVencido("AGENT_MIGRACION_HASTA")) {
+            res.status(403).json({
+                ok: false,
+                error: "La migración automática terminó. Reinstale el agente con Inventario.bat y un código de instalación del CRM.",
+            });
+            return;
+        }
+
+        /*
+         * Migración reforzada (la key global está expuesta en instaladores antiguos):
+         *   - serial obligatorio y no genérico;
+         *   - si el equipo ya tiene hardwareId guardado (agente v12+), también debe coincidir;
+         *     si no lo tiene (agentes 8.x/11.x), basta el serial y el receptor guarda el
+         *     hardwareId en el inventario que el agente envía justo después;
+         *   - el equipo debe haber enviado inventario antes (lastSeenAt): solo migran
+         *     agentes que de verdad estaban instalados.
+         */
+        const serialRecibido = cleanString(body.serial)?.toUpperCase() ?? null;
+        const serial = serialRecibido && !esIdentificadorGenerico(serialRecibido) ? serialRecibido : null;
+        const hardwareIdRecibido = cleanString(body.hardwareId)?.toUpperCase() ?? null;
+        const hardwareId =
+            hardwareIdRecibido && !esIdentificadorGenerico(hardwareIdRecibido) ? hardwareIdRecibido : null;
+
+        if (!serial) {
+            res.status(409).json({
+                ok: false,
+                error: "El equipo no tiene un serial válido para migrar. Instálelo con un código de instalación.",
+            });
+            return;
+        }
+
+        const equipo = await prisma.equipo.findFirst({
+            where: { serial: { equals: serial, mode: "insensitive" } },
+            select: { id_equipo: true, hardwareId: true, lastSeenAt: true },
+        });
 
         if (!equipo) {
             res.status(409).json({
                 ok: false,
                 error: "El equipo no está registrado en el CRM. Instálelo con un código de instalación.",
+            });
+            return;
+        }
+
+        const hardwareIdGuardado = cleanString(equipo.hardwareId)?.toUpperCase() ?? null;
+
+        if (hardwareIdGuardado && hardwareIdGuardado !== hardwareId) {
+            res.status(403).json({
+                ok: false,
+                error: "La identidad del equipo no coincide con la registrada en el CRM. Instálelo con un código de instalación.",
+            });
+            return;
+        }
+
+        if (!equipo.lastSeenAt) {
+            res.status(403).json({
+                ok: false,
+                error: "El equipo nunca envió inventario con el agente anterior. Instálelo con un código de instalación.",
             });
             return;
         }

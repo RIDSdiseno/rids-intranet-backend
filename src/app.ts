@@ -142,7 +142,12 @@ app.use(
  * 60 MB lo omite.
  */
 app.use(
-  ["/api/equipos/agent/inventory", "/api/equipos/agent/uninstall", "/api/equipos/agent/registro"],
+  [
+    "/api/equipos/agent/inventory",
+    "/api/equipos/agent/uninstall",
+    "/api/equipos/agent/registro",
+    "/api/equipos/agent/update/resultado",
+  ],
   parserCuerpoAgente
 );
 

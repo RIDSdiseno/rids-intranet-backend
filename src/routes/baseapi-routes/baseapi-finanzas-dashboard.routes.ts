@@ -22,6 +22,7 @@ import {
 import {
     getClientesCxc,
     getFichaClienteCxc,
+    getAvisosClienteCxc,
     patchConfigClienteCxc,
     putContactoClienteCxc,
     deleteContactoClienteCxc,
@@ -52,6 +53,10 @@ import {
     postEnviarCobranzaAuto,
     postCancelarRecordatorioCobranzaAuto,
 } from "../../controllers/baseapi/baseapi-finanzas-cobranza-auto.controller.js";
+
+import {
+    getEstadoCuentaCliente,
+} from "../../controllers/baseapi/baseapi-finanzas-cliente.controller.js";
 
 import {
     auth,
@@ -155,6 +160,7 @@ const rolesClientes = onlyRole(
 
 router.get("/cxc/clientes", auth(), rolesClientes, getClientesCxc);
 router.get("/cxc/clientes/:rut", auth(), rolesClientes, getFichaClienteCxc);
+router.get("/cxc/clientes/:rut/avisos", auth(), rolesClientes, getAvisosClienteCxc);
 router.patch("/cxc/clientes/:rut/config", auth(), rolesClientes, patchConfigClienteCxc);
 router.put("/cxc/clientes/:rut/contactos", auth(), rolesClientes, putContactoClienteCxc);
 router.delete("/cxc/clientes/:rut/contactos", auth(), rolesClientes, deleteContactoClienteCxc);
@@ -186,5 +192,8 @@ router.get("/cxc/cobranza-auto/cola", auth(), rolesClientes, getColaCobranzaAuto
 router.post("/cxc/cobranza-auto/preparar", auth(), soloAdministracion, postPrepararCobranzaAuto);
 router.post("/cxc/cobranza-auto/enviar", auth(), soloAdministracion, postEnviarCobranzaAuto);
 router.post("/cxc/cobranza-auto/cola/:id/cancelar", auth(), soloAdministracion, postCancelarRecordatorioCobranzaAuto);
+
+/* Portal cliente: estado de cuenta (solo CLIENTE; la empresa sale del token o de X-Empresa-Id) */
+router.get("/cliente/estado-cuenta", auth(), onlyRole("CLIENTE"), getEstadoCuentaCliente);
 
 export default router;

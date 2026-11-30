@@ -4,10 +4,12 @@ import { prisma, prismaBase } from "../../lib/prisma.js";
 
 import { obtenerHostnameSugerido } from "../../service/equipos/hostname-sugerido.service.js";
 import { estadoAgenteEfectivo } from "../../service/equipos/estado-agente.service.js";
+import { intervaloEnvioDias } from "../../service/agente/agente-update.service.js";
 
 import {
     autenticarAgente,
     equipoTuvoToken,
+    keyGlobalValida,
     MENSAJE_KEY_GLOBAL_RECHAZADA,
     vincularTokenAEquipo,
 } from "../../service/agente/agente-auth.service.js";
@@ -386,10 +388,8 @@ export function esIdentificadorGenerico(value: string | null | undefined): boole
 }
 
 export function validateAgentApiKey(req: Request): boolean {
-    const expected = process.env.WINDOWS_AGENT_API_KEY?.trim();
-    const received = req.header("x-agent-api-key")?.trim();
-
-    return Boolean(expected && received && expected === received);
+    /* Tiempo constante (antes era ===) */
+    return keyGlobalValida(req.header("x-agent-api-key"));
 }
 
 function buildRamText(ramGb: number | null): string | null {
@@ -3756,6 +3756,9 @@ export async function receiveEquipoAgentInventory(req: Request, res: Response) {
                 !empresaIdFinal || !idSolicitanteFinal || requiereRevisionSolicitante,
 
             hostnameSugerido: await hostnameSugeridoParaAgente(equipo.id_equipo),
+
+            /* El agente lo guarda en state\servidor.json: cambiarlo no requiere tocar los PCs */
+            intervaloEnvioDias: intervaloEnvioDias(),
         });
     } catch (error) {
         console.error("❌ Error recibiendo inventario del agente:", error);

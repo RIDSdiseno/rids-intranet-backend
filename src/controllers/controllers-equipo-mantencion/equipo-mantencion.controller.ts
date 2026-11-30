@@ -8,6 +8,14 @@ import {
 
 import XLSX from "xlsx-js-style";
 
+import { equipoTuvoToken, vincularTokenAEquipo } from "../../service/agente/agente-auth.service.js";
+import {
+    autenticarMantGeneral,
+    MENSAJE_MANT_GENERAL_ACTUALIZAR,
+    type AutenticacionMantGeneral,
+} from "../../service/agente/mant-general-auth.service.js";
+import { cleanString, esIdentificadorGenerico } from "../controllers-agente-inventario/equipo-agent.controller.js";
+
 function limpiarTexto(value: unknown): string | null {
     if (value === null || value === undefined) return null;
 
@@ -189,35 +197,128 @@ function fechaValida(value: unknown): Date | null {
     return date;
 }
 
-function obtenerTokenMantGeneral(req: Request): string {
-    const authHeader = req.headers.authorization || "";
-    return authHeader.replace(/^Bearer\s+/i, "").trim();
+/* ===================== Autenticación y equipo de Mant.General ===================== */
+
+type AutenticacionMantGeneralOk = Extract<AutenticacionMantGeneral, { ok: true }>;
+
+type ResolucionEquipoMantGeneral =
+    | { tipo: "OK"; equipo: EquipoMantGeneralEncontrado }
+    | { tipo: "NO_ENCONTRADO" }
+    | { tipo: "ERROR"; status: number; error: string };
+
+const SELECT_EQUIPO_MANT_GENERAL = {
+    id_equipo: true,
+    empresaId: true,
+    idSolicitante: true,
+    serial: true,
+    hostname: true,
+    macAddress: true,
+    mantGeneralInstalledAt: true,
+} as const;
+
+function responderNoAutorizado(res: Response, autenticacion: Extract<AutenticacionMantGeneral, { ok: false }>) {
+    return res.status(autenticacion.status).json({
+        ok: false,
+        error: autenticacion.error,
+        tokenRevocado: autenticacion.tokenRevocado,
+    });
 }
 
-function obtenerExpectedTokenMantGeneral(): string {
-    return (
-        process.env.AGENT_TOKEN ||
-        process.env.RIDS_AGENT_TOKEN ||
-        process.env.MANT_GENERAL_TOKEN ||
-        ""
-    );
+/** Identidad fuerte (serial no genérico o hardwareId), igual que /equipos/agent/registro. */
+async function buscarEquipoIdentidadFuerte(serialBruto: string | null, hardwareIdBruto: string | null) {
+    const serialRecibido = cleanString(serialBruto)?.toUpperCase() ?? null;
+    const serial = serialRecibido && !esIdentificadorGenerico(serialRecibido) ? serialRecibido : null;
+    const hardwareIdRecibido = cleanString(hardwareIdBruto)?.toUpperCase() ?? null;
+    const hardwareId =
+        hardwareIdRecibido && !esIdentificadorGenerico(hardwareIdRecibido) ? hardwareIdRecibido : null;
+
+    if (serial) {
+        const porSerial = await prisma.equipo.findFirst({
+            where: { deletedAt: null, serial: { equals: serial, mode: "insensitive" } },
+            select: SELECT_EQUIPO_MANT_GENERAL,
+        });
+
+        if (porSerial) return porSerial;
+    }
+
+    if (hardwareId) {
+        return prisma.equipo.findFirst({
+            where: { deletedAt: null, hardwareId },
+            orderBy: { id_equipo: "asc" },
+            select: SELECT_EQUIPO_MANT_GENERAL,
+        });
+    }
+
+    return null;
 }
 
-function validarTokenMantGeneral(req: Request): boolean {
-    const token = obtenerTokenMantGeneral(req);
-    const expectedToken = obtenerExpectedTokenMantGeneral();
+/**
+ * Elige el equipo según cómo se autenticó Mant.General:
+ *   - token con equipo: ese equipo (se ignoran serial/hostname/MAC del body);
+ *   - token sin equipo: solo identidad fuerte y se vincula (si el equipo no tiene otro token activo);
+ *   - Bearer antiguo: búsqueda de siempre; 403 si el equipo ya tiene token y
+ *     MANT_GENERAL_BEARER_RECHAZAR_CON_TOKEN=true.
+ */
+async function resolverEquipoMantGeneral(
+    autenticacion: AutenticacionMantGeneralOk,
+    datos: {
+        serial: string | null;
+        hostname: string | null;
+        macAddress: string | null;
+        macEthernet: string | null;
+        macWifi: string | null;
+        hardwareId: string | null;
+    },
+): Promise<ResolucionEquipoMantGeneral> {
+    if (autenticacion.tipo === "TOKEN" && autenticacion.equipoId !== null) {
+        const equipo = await prisma.equipo.findFirst({
+            where: { id_equipo: autenticacion.equipoId, deletedAt: null },
+            select: SELECT_EQUIPO_MANT_GENERAL,
+        });
 
-    return Boolean(token && token === expectedToken);
+        return equipo ? { tipo: "OK", equipo } : { tipo: "NO_ENCONTRADO" };
+    }
+
+    if (autenticacion.tipo === "TOKEN") {
+        const equipo = await buscarEquipoIdentidadFuerte(datos.serial, datos.hardwareId);
+        if (!equipo) return { tipo: "NO_ENCONTRADO" };
+
+        /* Vincular revoca los otros tokens del equipo: si ya hay otro activo (el del agente),
+           no se toca. Las dos apps deben compartir la identidad del equipo. */
+        const otrosActivos = await prisma.agenteToken.count({
+            where: { equipoId: equipo.id_equipo, revocadoAt: null, id: { not: autenticacion.tokenId } },
+        });
+
+        if (otrosActivos > 0) {
+            return {
+                tipo: "ERROR",
+                status: 409,
+                error: "El equipo ya tiene otro token activo (agente de inventario). Mant.General debe usar la identidad compartida del equipo; no se vinculó.",
+            };
+        }
+
+        await vincularTokenAEquipo(autenticacion.tokenId, equipo.id_equipo);
+        return { tipo: "OK", equipo };
+    }
+
+    const equipo = await buscarEquipoMantGeneral(datos);
+    if (!equipo) return { tipo: "NO_ENCONTRADO" };
+
+    /* Se activa (true) cuando el Mant.General nuevo esté distribuido. Mientras tanto el .exe
+       antiguo sigue registrando en equipos que ya migraron al token del agente 12.1. */
+    const rechazarConToken = String(process.env.MANT_GENERAL_BEARER_RECHAZAR_CON_TOKEN ?? "").trim().toLowerCase() === "true";
+
+    if (rechazarConToken && (await equipoTuvoToken(equipo.id_equipo))) {
+        return { tipo: "ERROR", status: 403, error: MENSAJE_MANT_GENERAL_ACTUALIZAR };
+    }
+
+    return { tipo: "OK", equipo };
 }
 
 export async function registrarMantencionEquipo(req: Request, res: Response) {
     try {
-        if (!validarTokenMantGeneral(req)) {
-            return res.status(401).json({
-                ok: false,
-                error: "Token no autorizado.",
-            });
-        }
+        const autenticacion = await autenticarMantGeneral(req);
+        if (!autenticacion.ok) return responderNoAutorizado(res, autenticacion);
 
         const { equipo, mantencion } = req.body;
 
@@ -288,27 +389,37 @@ export async function registrarMantencionEquipo(req: Request, res: Response) {
             });
         }
 
-        if (!serial && !hostname && !macAddress && !macEthernet && !macWifi) {
+        const hardwareId = limpiarTexto(equipo.hardwareId);
+        const tokenConEquipo = autenticacion.tipo === "TOKEN" && autenticacion.equipoId !== null;
+
+        if (!tokenConEquipo && !serial && !hostname && !macAddress && !macEthernet && !macWifi && !hardwareId) {
             return res.status(400).json({
                 ok: false,
                 error: "No se pudo identificar el equipo. Se requiere serial, hostname, macAddress, macEthernet o macWifi.",
             });
         }
 
-        const equipoEncontrado = await buscarEquipoMantGeneral({
+        const resolucion = await resolverEquipoMantGeneral(autenticacion, {
             serial,
             hostname,
             macAddress,
             macEthernet,
             macWifi,
+            hardwareId,
         });
+
+        if (resolucion.tipo === "ERROR") {
+            return res.status(resolucion.status).json({ ok: false, error: resolucion.error });
+        }
+
+        const equipoEncontrado = resolucion.tipo === "OK" ? resolucion.equipo : null;
 
         if (!equipoEncontrado) {
             return res.status(202).json({
                 ok: true,
                 registrado: false,
                 equipoEncontrado: false,
-                vinculado: false,
+                vinculado: false, trado: false,
                 message:
                     "La mantención fue realizada, pero no se registró en la intranet porque no se encontró un equipo asociado.",
                 detalle: {
@@ -488,16 +599,11 @@ export async function listarTecnicosParaMantencion(req: Request, res: Response) 
         /**
          * Este endpoint es consumido por RIDS-Mant.General.exe.
          *
-         * No usa auth() de usuarios de la intranet porque el .exe no tiene sesión web.
-         * En su lugar, valida el token técnico/agente enviado en Authorization.
+                 * No usa auth() de usuarios de la intranet porque el .exe no tiene sesión web.
+         * Acepta el token del equipo (x-agent-token) o, temporalmente, el Bearer antiguo.
          */
-        if (!validarTokenMantGeneral(req)) {
-            return res.status(401).json({
-                ok: false,
-                error: "Token no autorizado.",
-            });
-        }
-
+        const autenticacion = await autenticarMantGeneral(req);
+        if (!autenticacion.ok) return responderNoAutorizado(res, autenticacion);
         const tecnicos = await prisma.tecnico.findMany({
             where: {
                 rol: {
@@ -508,10 +614,11 @@ export async function listarTecnicosParaMantencion(req: Request, res: Response) 
             orderBy: {
                 nombre: "asc",
             },
+            /* Sin email: el endpoint lo consume un .exe distribuido en equipos de clientes.
+   status se mantiene porque las versiones antiguas filtran por status === true. */
             select: {
                 id_tecnico: true,
                 nombre: true,
-                email: true,
                 rol: true,
                 status: true,
             },
@@ -537,14 +644,10 @@ export async function registrarInstalacionMantGeneral(req: Request, res: Respons
          * Endpoint consumido por RIDS-Mant.General.exe.
          *
          * Registra que el equipo tiene Mant.General disponible/configurado.
-         * No crea equipos nuevos: solo vincula si encuentra un equipo existente.
+                 * No crea equipos nuevos: solo vincula si encuentra un equipo existente.
          */
-        if (!validarTokenMantGeneral(req)) {
-            return res.status(401).json({
-                ok: false,
-                error: "Token no autorizado.",
-            });
-        }
+        const autenticacion = await autenticarMantGeneral(req);
+        if (!autenticacion.ok) return responderNoAutorizado(res, autenticacion);
 
         const { equipo, instalacion } = req.body;
 
@@ -561,20 +664,30 @@ export async function registrarInstalacionMantGeneral(req: Request, res: Respons
         const macWifi = normalizarMac(equipo.macWifi);
         const macEthernet = normalizarMac(equipo.macEthernet);
 
-        if (!serial && !hostname && !macAddress && !macEthernet && !macWifi) {
+               const hardwareId = limpiarTexto(equipo.hardwareId);
+        const tokenConEquipo = autenticacion.tipo === "TOKEN" && autenticacion.equipoId !== null;
+
+        if (!tokenConEquipo && !serial && !hostname && !macAddress && !macEthernet && !macWifi && !hardwareId) {
             return res.status(400).json({
                 ok: false,
                 error: "No se pudo identificar el equipo. Se requiere serial, hostname, macAddress, macEthernet o macWifi.",
             });
         }
 
-        const equipoEncontrado = await buscarEquipoMantGeneral({
+        const resolucion = await resolverEquipoMantGeneral(autenticacion, {
             serial,
             hostname,
             macAddress,
             macEthernet,
             macWifi,
+            hardwareId,
         });
+
+        if (resolucion.tipo === "ERROR") {
+            return res.status(resolucion.status).json({ ok: false, error: resolucion.error });
+        }
+
+        const equipoEncontrado = resolucion.tipo === "OK" ? resolucion.equipo : null;
 
         if (!equipoEncontrado) {
             return res.status(202).json({
@@ -713,7 +826,7 @@ export async function exportarMantencionesGenerales(
         const mantencionDesde =
             typeof req.query.mantencionDesde ===
                 "string" &&
-            req.query.mantencionDesde
+                req.query.mantencionDesde
                 ? new Date(
                     `${req.query.mantencionDesde}T00:00:00`
                 )
@@ -722,7 +835,7 @@ export async function exportarMantencionesGenerales(
         const mantencionHasta =
             typeof req.query.mantencionHasta ===
                 "string" &&
-            req.query.mantencionHasta
+                req.query.mantencionHasta
                 ? new Date(
                     `${req.query.mantencionHasta}T23:59:59.999`
                 )
@@ -739,7 +852,7 @@ export async function exportarMantencionesGenerales(
         const mantGeneralDesde =
             typeof req.query.mantGeneralDesde ===
                 "string" &&
-            req.query.mantGeneralDesde
+                req.query.mantGeneralDesde
                 ? new Date(
                     `${req.query.mantGeneralDesde}T00:00:00`
                 )
@@ -748,7 +861,7 @@ export async function exportarMantencionesGenerales(
         const mantGeneralHasta =
             typeof req.query.mantGeneralHasta ===
                 "string" &&
-            req.query.mantGeneralHasta
+                req.query.mantGeneralHasta
                 ? new Date(
                     `${req.query.mantGeneralHasta}T23:59:59.999`
                 )
@@ -1046,7 +1159,7 @@ export async function exportarMantencionesGenerales(
                     equipoMantenciones: {
                         where:
                             mantencionDesde ||
-                            mantencionHasta
+                                mantencionHasta
                                 ? {
                                     fechaInicio: {
                                         ...(mantencionDesde
@@ -1452,7 +1565,7 @@ export async function exportarMantencionesGenerales(
             buffer
         );
     } catch (
-        error
+    error
     ) {
         console.error(
             "exportarMantencionesGenerales error:",

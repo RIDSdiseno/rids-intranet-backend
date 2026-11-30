@@ -19,6 +19,11 @@ import {
     revocarCodigoInstalacion,
     revocarTokenEquipo,
 } from "../../controllers/controllers-agente-inventario/equipo-agent-registro.controller.js";
+import {
+    descargarArchivoActualizacionAgente,
+    manifiestoActualizacionAgente,
+    resultadoActualizacionAgente,
+} from "../../controllers/controllers-agente-inventario/equipo-agent-update.controller.js";
 import { rateLimit } from "express-rate-limit";
 
 import { auth, onlyOwnEmpresa } from "../../middlewares/auth.js";
@@ -60,6 +65,13 @@ router.get("/codigos", auth(), onlyRole("ADMIN", "ADMINISTRACION", "TECNICO"), l
 router.post("/codigos", auth(), onlyRole("ADMIN", "ADMINISTRACION", "TECNICO"), crearCodigoInstalacion);
 router.post("/codigos/:id/revocar", auth(), onlyRole("ADMIN", "ADMINISTRACION", "TECNICO"), revocarCodigoInstalacion);
 router.post("/tokens/equipo/:id/revocar", auth(), onlyRole("ADMIN", "ADMINISTRACION"), revocarTokenEquipo);
+
+/**
+ * Autoactualización (update-agent.ps1, tarea SYSTEM). Solo con el token del equipo.
+ */
+router.get("/update/manifest", manifiestoActualizacionAgente);
+router.get("/update/archivo/:version/:nombre", descargarArchivoActualizacionAgente);
+router.post("/update/resultado", resultadoActualizacionAgente);
 
 router.get("/dashboard",
     auth(),

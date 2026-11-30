@@ -13,6 +13,10 @@ import {
     estadoAgenteEfectivo,
     horasSinConexionAgente,
 } from "../../service/equipos/estado-agente.service.js";
+import {
+    intervaloEnvioDias,
+    modoActualizacionAgente,
+} from "../../service/agente/agente-update.service.js";
 
 /* =========================================================
    CONSTANTES
@@ -624,7 +628,7 @@ export async function getEquipoAgentDashboard(
  * Se valida la variable para evitar que un valor inválido
  * deje todos los agentes en un estado incorrecto.
  */
-        /* AGENT_OFFLINE_AFTER_HOURS, 504 h (21 días) por defecto: estado-agente.service */
+        /* AGENT_OFFLINE_AFTER_HOURS o intervalo de envío + 7 días: estado-agente.service */
         const horasSinConexion = horasSinConexionAgente();
 
         const versionRecomendada =
@@ -1965,6 +1969,8 @@ export async function getEquipoAgentDashboard(
 
             configuracion: {
                 horasSinConexion,
+                intervaloEnvioDias: intervaloEnvioDias(),
+                actualizacionAutomatica: modoActualizacionAgente(),
                 versionAgenteRecomendada:
                     versionRecomendada,
                 versionAgenteRecomendadaMac:

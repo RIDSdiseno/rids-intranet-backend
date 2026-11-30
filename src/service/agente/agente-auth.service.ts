@@ -46,16 +46,40 @@ export function generarTokenAgente(): string {
     return randomBytes(32).toString("base64url");
 }
 
-function keyGlobalValida(recibida: string | undefined): boolean {
-    const esperada = process.env.WINDOWS_AGENT_API_KEY?.trim();
-    const valor = recibida?.trim();
+/**
+ * Comparación de secretos en tiempo constante. Se comparan los SHA-256 (siempre
+ * 32 bytes), así tampoco se filtra el largo del secreto esperado.
+ */
+export function secretoIgual(esperado: string | null | undefined, recibido: string | null | undefined): boolean {
+    const a = esperado?.trim();
+    const b = recibido?.trim();
 
-    if (!esperada || !valor) return false;
+    if (!a || !b) return false;
 
-    const a = Buffer.from(esperada);
-    const b = Buffer.from(valor);
+    return timingSafeEqual(Buffer.from(hashSecreto(a), "hex"), Buffer.from(hashSecreto(b), "hex"));
+}
 
-    return a.length === b.length && timingSafeEqual(a, b);
+export function keyGlobalValida(recibida: string | undefined): boolean {
+    return secretoIgual(process.env.WINDOWS_AGENT_API_KEY, recibida);
+}
+
+/**
+ * Fecha de corte en una variable de entorno (ISO, ej. 2027-01-31T23:59:59-03:00).
+ * Sin variable = sin corte. Una fecha inválida cuenta como vencida (se prefiere
+ * cortar a dejar abierta una compatibilidad por un error de tipeo) y se avisa en el log.
+ */
+export function corteVencido(nombreVariable: string, ahora: number = Date.now()): boolean {
+    const valor = process.env[nombreVariable]?.trim();
+    if (!valor) return false;
+
+    const limite = Date.parse(valor);
+
+    if (Number.isNaN(limite)) {
+        console.error(`[agente-auth] ${nombreVariable}="${valor}" no es una fecha válida: se trata como vencida.`);
+        return true;
+    }
+
+    return ahora > limite;
 }
 
 /**

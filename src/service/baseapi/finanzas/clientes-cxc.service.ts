@@ -558,6 +558,56 @@ async function historialEnviosCliente(rut: string): Promise<EnvioClienteCxc[]> {
 }
 
 /* =========================================================
+   AVISOS (registrar pago / conciliar)
+========================================================= */
+
+export type AvisosClienteCxc = {
+    rut: string;
+    facturacion: EstadoModuloCliente;
+    cobranza: EstadoModuloCliente;
+    /** Contactos activos marcados para Cobranza: los mismos que usa «Pago recibido». */
+    destinatariosPagoRecibido: Array<{ email: string; nombre: string | null; principal: boolean }>;
+};
+
+/** Estado de los receptores del cliente y a quién le llegaría el «Pago recibido». */
+export async function obtenerAvisosClienteCxc(rutEntrada: string): Promise<AvisosClienteCxc> {
+    const rut = normalizarRutCliente(rutEntrada);
+    if (rut.length < 2) throw new ClienteCxcError("RUT inválido.");
+
+    const receptores = await cargarReceptores(rut);
+    const rf = receptores.facturacion.get(rut);
+    const rc = receptores.cobranza.get(rut);
+
+    // Mismo criterio que pago-recibido.service: activos + recibeCobranza, sin repetir correo.
+    const vistos = new Set<string>();
+    const destinatariosPagoRecibido: AvisosClienteCxc["destinatariosPagoRecibido"] = [];
+    for (const c of rc?.contactos ?? []) {
+        if (!c.recibeCobranza) continue;
+        const email = normalizarEmail(c.email);
+        if (vistos.has(email)) continue;
+        vistos.add(email);
+        destinatariosPagoRecibido.push({ email, nombre: c.nombre ?? null, principal: c.principal });
+    }
+
+    return {
+        rut,
+        facturacion: {
+            receptorId: rf?.id ?? null,
+            activo: rf?.activo ?? false,
+            recibe: rf?.recibeFacturas ?? false,
+            contactos: (rf?.contactos ?? []).filter((c) => c.recibeFacturas).length,
+        },
+        cobranza: {
+            receptorId: rc?.id ?? null,
+            activo: rc?.activo ?? false,
+            recibe: rc?.recibeCobranza ?? false,
+            contactos: destinatariosPagoRecibido.length,
+        },
+        destinatariosPagoRecibido,
+    };
+}
+
+/* =========================================================
    FICHA
 ========================================================= */
 
