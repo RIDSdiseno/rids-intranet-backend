@@ -119,7 +119,6 @@ export declare function getInventarioByEmpresa(params: InventarioParams): Promis
     anioPcOrigen: string | null;
     agenteActivo: boolean;
     agenteVersion: string | null;
-    hardwareId: string | null;
     diskFreeGb: number | null;
     diskTotalGb: number | null;
     dominio: string | null;
@@ -145,6 +144,7 @@ export declare function getInventarioByEmpresa(params: InventarioParams): Promis
     mantGeneralTecnicoId: number | null;
     mantGeneralVersion: string | null;
     propietarioExterno: string | null;
+    hardwareId: string | null;
 }[]>;
 export {};
 //# sourceMappingURL=inventario.service.d.ts.map

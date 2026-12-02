@@ -137,6 +137,19 @@ export declare class ClienteCxcError extends Error {
 export declare function normalizarRutCliente(value: unknown): string;
 /** Todos los RUT que tienen receptor (facturación o cobranza) o facturas en el núcleo. */
 export declare function listarClientesCxc(documentos: Record<EmpresaKey, DocumentoClienteBase[]>): Promise<ClienteCxcFila[]>;
+export type AvisosClienteCxc = {
+    rut: string;
+    facturacion: EstadoModuloCliente;
+    cobranza: EstadoModuloCliente;
+    /** Contactos activos marcados para Cobranza: los mismos que usa «Pago recibido». */
+    destinatariosPagoRecibido: Array<{
+        email: string;
+        nombre: string | null;
+        principal: boolean;
+    }>;
+};
+/** Estado de los receptores del cliente y a quién le llegaría el «Pago recibido». */
+export declare function obtenerAvisosClienteCxc(rutEntrada: string): Promise<AvisosClienteCxc>;
 export declare function obtenerFichaClienteCxc<D extends DocumentoClienteBase>(rutEntrada: string, documentos: Record<EmpresaKey, D[]>): Promise<FichaClienteCxc<D>>;
 export declare function guardarConfigClienteCxc(rutEntrada: string, input: ConfigClienteInput): Promise<void>;
 export declare function guardarContactoClienteCxc(rutEntrada: string, input: ContactoClienteInput): Promise<void>;

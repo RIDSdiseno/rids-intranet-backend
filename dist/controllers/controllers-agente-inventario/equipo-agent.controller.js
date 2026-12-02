@@ -1,9 +1,12 @@
 import { prisma, prismaBase } from "../../lib/prisma.js";
 import { obtenerHostnameSugerido } from "../../service/equipos/hostname-sugerido.service.js";
+import { estadoAgenteEfectivo } from "../../service/equipos/estado-agente.service.js";
+import { intervaloEnvioDias } from "../../service/agente/agente-update.service.js";
+import { autenticarAgente, equipoTuvoToken, keyGlobalValida, MENSAJE_KEY_GLOBAL_RECHAZADA, vincularTokenAEquipo, } from "../../service/agente/agente-auth.service.js";
 /* =========================
    HELPERS
 ========================= */
-function cleanString(value) {
+export function cleanString(value) {
     if (value === null ||
         value === undefined) {
         return null;
@@ -142,7 +145,7 @@ const SERIALES_GENERICOS = new Set([
     "O.E.M.",
     "OEM",
 ]);
-function esIdentificadorGenerico(value) {
+export function esIdentificadorGenerico(value) {
     const v = String(value ?? "").trim().toUpperCase();
     if (v.length < 4)
         return true;
@@ -161,10 +164,9 @@ function esIdentificadorGenerico(value) {
         return true;
     return false;
 }
-function validateAgentApiKey(req) {
-    const expected = process.env.WINDOWS_AGENT_API_KEY?.trim();
-    const received = req.header("x-agent-api-key")?.trim();
-    return Boolean(expected && received && expected === received);
+export function validateAgentApiKey(req) {
+    /* Tiempo constante (antes era ===) */
+    return keyGlobalValida(req.header("x-agent-api-key"));
 }
 function buildRamText(ramGb) {
     if (ramGb === null)
@@ -966,7 +968,9 @@ async function hostnameSugeridoParaAgente(idEquipo) {
 ========================= */
 export async function receiveEquipoAgentInventory(req, res) {
     try {
-        if (!validateAgentApiKey(req)) {
+        /* Token del equipo (agente >= 12.1) o key global (agentes antiguos) */
+        const autenticacion = await autenticarAgente(req);
+        if (!autenticacion) {
             res.status(401).json({
                 ok: false,
                 error: "No autorizado",
@@ -1085,7 +1089,36 @@ export async function receiveEquipoAgentInventory(req, res) {
         const osVersion = cleanString(body.osVersion);
         const osBuild = cleanString(body.osBuild);
         let equipo = null;
-        if (serial) {
+        /*
+         * Token ya asociado a un equipo: se actualiza ESE equipo, sin buscar por
+         * serial / hardwareId / hostname (un token no puede escribir en otro equipo).
+         */
+        if (autenticacion.tipo === "TOKEN" && autenticacion.equipoId) {
+            equipo = await prisma.equipo.findFirst({
+                where: { id_equipo: autenticacion.equipoId },
+                include: {
+                    solicitante: {
+                        select: {
+                            id_solicitante: true,
+                            nombre: true,
+                            email: true,
+                            empresaId: true,
+                            deletedAt: true,
+                            deactivatedAt: true,
+                            isActive: true,
+                        },
+                    },
+                },
+            });
+            if (!equipo) {
+                res.status(401).json({
+                    ok: false,
+                    error: "El equipo del token ya no existe en el CRM. Reinstale el agente con un código de instalación.",
+                });
+                return;
+            }
+        }
+        if (!equipo && serial) {
             equipo =
                 await prisma.equipo.findFirst({
                     where: {
@@ -1154,6 +1187,16 @@ export async function receiveEquipoAgentInventory(req, res) {
                     },
                 },
             });
+        }
+        /*
+ * Key global contra un equipo que ya tuvo token: se rechaza ANTES de
+ * modificar nada. Así un token revocado no se reemplaza con la key antigua.
+ */
+        if (autenticacion.tipo === "KEY_GLOBAL" &&
+            equipo &&
+            (await equipoTuvoToken(equipo.id_equipo))) {
+            res.status(403).json({ ok: false, error: MENSAJE_KEY_GLOBAL_RECHAZADA });
+            return;
         }
         const solicitanteActualId = equipo?.idSolicitante ?? null;
         const solicitanteActual = equipo?.solicitante ?? null;
@@ -1814,6 +1857,10 @@ export async function receiveEquipoAgentInventory(req, res) {
                 },
             });
         }
+        /* Token de una instalación nueva: se asocia al equipo en su primer inventario */
+        if (autenticacion.tipo === "TOKEN" && !autenticacion.equipoId) {
+            await vincularTokenAEquipo(autenticacion.tokenId, equipo.id_equipo);
+        }
         await syncSoftwares(equipo.id_equipo, body.softwares);
         await syncAdicionalesDetectados(equipo.id_equipo, body.adicionalesDetectados);
         await prisma.equipoAgenteEvento.create({
@@ -1982,6 +2029,8 @@ export async function receiveEquipoAgentInventory(req, res) {
             clasificado: Boolean(empresaIdFinal && idSolicitanteFinal),
             requiereClasificacion: !empresaIdFinal || !idSolicitanteFinal || requiereRevisionSolicitante,
             hostnameSugerido: await hostnameSugeridoParaAgente(equipo.id_equipo),
+            /* El agente lo guarda en state\servidor.json: cambiarlo no requiere tocar los PCs */
+            intervaloEnvioDias: intervaloEnvioDias(),
         });
     }
     catch (error) {
@@ -2242,6 +2291,13 @@ export async function getEquipoAgentById(req, res) {
             ok: true,
             equipo: {
                 ...equipo,
+                /*
+                 * Estado que ve el usuario: mismo criterio que el dashboard
+                 * (Desinstalado / Sin conexión / Sin agente / Activo).
+                 * El valor guardado sigue disponible en estadoAgenteGuardado.
+                 */
+                estadoAgente: estadoAgenteEfectivo(equipo.estadoAgente, equipo.lastSeenAt),
+                estadoAgenteGuardado: equipo.estadoAgente,
                 /*
                  * Compatibilidad temporal con
                  * componentes que todavía esperan

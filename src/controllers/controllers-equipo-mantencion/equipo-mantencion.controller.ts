@@ -56,6 +56,25 @@ function limpiarArrayTexto(value: unknown): string[] {
         .filter((item): item is string => Boolean(item));
 }
 
+/** Métricas estructuradas de Mant.General: objeto JSON de hasta 20 KB; si no, se descartan. */
+function limpiarMetricas(value: unknown): Prisma.InputJsonObject | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return null;
+    }
+
+    try {
+        const texto = JSON.stringify(value);
+
+        if (!texto || texto.length > 20000) {
+            return null;
+        }
+
+        return JSON.parse(texto) as Prisma.InputJsonObject;
+    } catch {
+        return null;
+    }
+}
+
 function normalizarMac(value: unknown): string | null {
     const text = limpiarTexto(value);
 
@@ -440,6 +459,7 @@ export async function registrarMantencionEquipo(req: Request, res: Response) {
         const duracionTexto = limpiarTexto(mantencion.duracionTexto);
         const resumen = limpiarTexto(mantencion.resumen);
         const reporteTexto = limpiarTextoLargo(mantencion.reporteTexto, 30000);
+        const metricas = limpiarMetricas(mantencion.metricas);
 
         const duracionSegundosRaw = Number(mantencion.duracionSegundos);
         const duracionSegundos = Number.isFinite(duracionSegundosRaw)
@@ -466,6 +486,7 @@ export async function registrarMantencionEquipo(req: Request, res: Response) {
                 tareasConError,
                 resumen,
                 reporteTexto,
+                ...(metricas ? { metricas } : {}),
 
                 serial,
                 hostname,
@@ -568,6 +589,7 @@ export async function listarMantencionesPorEquipo(req: Request, res: Response) {
                 tareasConError: true,
                 resumen: true,
                 reporteTexto: true,
+                metricas: true,
                 serial: true,
                 hostname: true,
                 usuarioActual: true,
@@ -664,7 +686,7 @@ export async function registrarInstalacionMantGeneral(req: Request, res: Respons
         const macWifi = normalizarMac(equipo.macWifi);
         const macEthernet = normalizarMac(equipo.macEthernet);
 
-               const hardwareId = limpiarTexto(equipo.hardwareId);
+        const hardwareId = limpiarTexto(equipo.hardwareId);
         const tokenConEquipo = autenticacion.tipo === "TOKEN" && autenticacion.equipoId !== null;
 
         if (!tokenConEquipo && !serial && !hostname && !macAddress && !macEthernet && !macWifi && !hardwareId) {

@@ -1,6 +1,9 @@
 import { fromZonedTime } from "date-fns-tz";
 import { z } from "zod";
 import { prisma } from "../../lib/prisma.js";
+import { calcularHostnamesEmpresas, } from "../../service/equipos/hostname-sugerido.service.js";
+import { estadoAgenteEfectivo, horasSinConexionAgente, } from "../../service/equipos/estado-agente.service.js";
+import { intervaloEnvioDias, modoActualizacionAgente, } from "../../service/agente/agente-update.service.js";
 /* =========================================================
    CONSTANTES
 ========================================================= */
@@ -80,6 +83,7 @@ const dashboardQuerySchema = z.object({
         "ACTIVO",
         "SIN_CONEXION",
         "SIN_AGENTE",
+        "DESINSTALADO",
     ]).default("TODOS"),
     estadoOneDrive: z.enum([
         "TODOS",
@@ -216,15 +220,22 @@ function buildEquipoEmpresaActivaWhere() {
 /* =========================================================
    ESTADO DEL AGENTE
 ========================================================= */
-function calcularEstadoAgente(lastSeenAt, horasSinConexion) {
-    if (!lastSeenAt) {
-        return "SIN_AGENTE";
+function calcularEstadoAgente(lastSeenAt, horasSinConexion, desinstaladoAt = null, estadoGuardado = null) {
+    /*
+     * El desinstalador avisó después del último envío: el agente ya no está.
+     * Si el agente se reinstala y envía, lastSeenAt queda posterior y vuelve
+     * a calcularse normal.
+     */
+    if (desinstaladoAt &&
+        (!lastSeenAt || desinstaladoAt.getTime() >= lastSeenAt.getTime())) {
+        return "DESINSTALADO";
     }
-    const diferenciaMs = Date.now() - lastSeenAt.getTime();
-    const limiteMs = horasSinConexion * 60 * 60 * 1000;
-    return diferenciaMs <= limiteMs
+    /* Mismo criterio que la ficha del equipo y el listado de Equipos */
+    const estado = estadoAgenteEfectivo(estadoGuardado, lastSeenAt, horasSinConexion);
+    /* El dashboard no distingue ADVERTENCIA / CRITICO: cuentan como activos */
+    return estado === "ADVERTENCIA" || estado === "CRITICO"
         ? "ACTIVO"
-        : "SIN_CONEXION";
+        : estado;
 }
 /* =========================================================
    ESTADO ACTUAL DE ONEDRIVE
@@ -356,11 +367,8 @@ export async function getEquipoAgentDashboard(req, res) {
  * Se valida la variable para evitar que un valor inválido
  * deje todos los agentes en un estado incorrecto.
  */
-        const horasSinConexionEnv = Number(process.env.AGENT_OFFLINE_AFTER_HOURS);
-        const horasSinConexion = Number.isFinite(horasSinConexionEnv) &&
-            horasSinConexionEnv > 0
-            ? horasSinConexionEnv
-            : 504; // 21 días: el agente corre cada 14 días + 1 semana de margen
+        /* AGENT_OFFLINE_AFTER_HOURS o intervalo de envío + 7 días: estado-agente.service */
+        const horasSinConexion = horasSinConexionAgente();
         const versionRecomendada = process.env.AGENT_RECOMMENDED_VERSION?.trim() ||
             "11.0.0";
         const versionRecomendadaMac = process.env.AGENT_RECOMMENDED_VERSION_MAC?.trim() ||
@@ -578,11 +586,72 @@ export async function getEquipoAgentDashboard(req, res) {
                 },
             ],
         });
+        /*
+ * Último aviso de desinstalación de cada equipo (evento del desinstalador).
+ */
+        const eventosDesinstalacion = equipos.length > 0
+            ? await prisma.equipoAgenteEvento.findMany({
+                where: {
+                    tipo: "AGENTE_DESINSTALADO",
+                    equipoId: {
+                        in: equipos.map((e) => e.id_equipo),
+                    },
+                },
+                select: {
+                    equipoId: true,
+                    createdAt: true,
+                    metadata: true,
+                },
+                orderBy: {
+                    createdAt: "desc",
+                },
+            })
+            : [];
+        const desinstalacionPorEquipo = new Map();
+        for (const evento of eventosDesinstalacion) {
+            if (desinstalacionPorEquipo.has(evento.equipoId))
+                continue;
+            const metadata = evento.metadata;
+            const por = metadata?.["Desinstalado por"]?.after;
+            desinstalacionPorEquipo.set(evento.equipoId, {
+                fecha: evento.createdAt,
+                por: typeof por === "string" ? por : null,
+            });
+        }
+        /*
+  * Tokens de cada equipo:
+  *   - con un token activo            → TOKEN
+  *   - con tokens, pero todos revocados → REVOCADO (no cuenta como key antigua)
+  *   - sin tokens                     → KEY_GLOBAL
+  */
+        const tokensEquipos = equipos.length > 0
+            ? await prisma.agenteToken.findMany({
+                where: {
+                    equipoId: {
+                        in: equipos.map((e) => e.id_equipo),
+                    },
+                },
+                select: { equipoId: true, revocadoAt: true },
+            })
+            : [];
+        const equiposConToken = new Set();
+        const equiposConTokenRevocado = new Set();
+        for (const t of tokensEquipos) {
+            if (t.equipoId === null)
+                continue;
+            if (t.revocadoAt === null) {
+                equiposConToken.add(t.equipoId);
+            }
+            else {
+                equiposConTokenRevocado.add(t.equipoId);
+            }
+        }
         const itemsTodos = equipos.map((equipo) => {
             const empresaFinal = equipo.empresa ??
                 equipo.solicitante?.empresa ??
                 null;
-            const estadoAgenteCalculado = calcularEstadoAgente(equipo.lastSeenAt, horasSinConexion);
+            const desinstalacion = desinstalacionPorEquipo.get(equipo.id_equipo) ?? null;
+            const estadoAgenteCalculado = calcularEstadoAgente(equipo.lastSeenAt, horasSinConexion, desinstalacion?.fecha ?? null, equipo.estadoAgente);
             const estadoOneDriveCalculado = calcularEstadoActualOneDrive(equipo.detalle);
             const saludMensualOneDrive = calcularSaludMensualOneDrive(equipo.agenteEventos);
             const ultimoEventoMes = equipo.agenteEventos[0] ??
@@ -678,6 +747,21 @@ export async function getEquipoAgentDashboard(req, res) {
                     instalado: Boolean(equipo.lastSeenAt),
                     estadoGuardado: equipo.estadoAgente,
                     estado: estadoAgenteCalculado,
+                    /* TOKEN | REVOCADO | KEY_GLOBAL; null si no tiene agente o está desinstalado */
+                    autenticacion: estadoAgenteCalculado === "SIN_AGENTE" ||
+                        estadoAgenteCalculado === "DESINSTALADO"
+                        ? null
+                        : equiposConToken.has(equipo.id_equipo)
+                            ? "TOKEN"
+                            : equiposConTokenRevocado.has(equipo.id_equipo)
+                                ? "REVOCADO"
+                                : "KEY_GLOBAL",
+                    desinstalado: estadoAgenteCalculado === "DESINSTALADO" && desinstalacion
+                        ? {
+                            fecha: desinstalacion.fecha,
+                            por: desinstalacion.por,
+                        }
+                        : null,
                     version: equipo.agenteVersion,
                     plataforma: plataformaAgente,
                     versionRecomendada: versionRecomendadaEquipo,
@@ -913,6 +997,15 @@ export async function getEquipoAgentDashboard(req, res) {
              * Finalmente se ordenan alfabéticamente.
              */
             a.nombre.localeCompare(b.nombre, "es"));
+        /*
+ * Hostname sugerido y repetidos (solo usuarios internos).
+ * Se calcula sobre itemsBase, con el solicitante actual de cada equipo.
+ */
+        const hostnamesControl = isCliente
+            ? new Map()
+            : await calcularHostnamesEmpresas(itemsBase
+                .map((item) => item.empresa?.id)
+                .filter((id) => typeof id === "number"));
         const items = itemsBase.filter((item) => {
             if (query.estadoAgente !==
                 "TODOS" &&
@@ -956,6 +1049,10 @@ export async function getEquipoAgentDashboard(req, res) {
                 "SIN_CONEXION").length,
             equiposSinAgente: items.filter((item) => item.agente.estado ===
                 "SIN_AGENTE").length,
+            agentesDesinstalados: items.filter((item) => item.agente.estado ===
+                "DESINSTALADO").length,
+            agentesKeyGlobal: items.filter((item) => item.agente.autenticacion ===
+                "KEY_GLOBAL").length,
             agentesDesactualizados: items.filter((item) => item.agente
                 .versionDesactualizada).length,
             pendientesClasificacion: items.filter((item) => item.clasificacion
@@ -988,6 +1085,15 @@ export async function getEquipoAgentDashboard(req, res) {
                 .estado ===
                 "CON_FALLAS").length,
         };
+        const hostnameNoEstandar = isCliente
+            ? null
+            : items.filter((item) => {
+                const h = hostnamesControl.get(item.idEquipo);
+                return Boolean(h?.sugerido && !h.coincide);
+            }).length;
+        const hostnameRepetidos = isCliente
+            ? null
+            : items.filter((item) => hostnamesControl.get(item.idEquipo)?.repetido).length;
         const porcentajeAnalizados = resumen.totalEquipos > 0
             ? Number(((resumen.equiposAnalizados /
                 resumen.totalEquipos) *
@@ -1073,6 +1179,8 @@ export async function getEquipoAgentDashboard(req, res) {
             },
             configuracion: {
                 horasSinConexion,
+                intervaloEnvioDias: intervaloEnvioDias(),
+                actualizacionAutomatica: modoActualizacionAgente(),
                 versionAgenteRecomendada: versionRecomendada,
                 versionAgenteRecomendadaMac: versionRecomendadaMac,
                 tiposPcIncluidos: [...TIPOS_PC],
@@ -1090,6 +1198,8 @@ export async function getEquipoAgentDashboard(req, res) {
             resumen: {
                 ...resumen,
                 porcentajeAnalizados,
+                hostnameNoEstandar,
+                hostnameRepetidos,
             },
             graficos: {
                 actividadPorDia,
@@ -1101,7 +1211,10 @@ export async function getEquipoAgentDashboard(req, res) {
                  */
                 coberturaPorEmpresa,
             },
-            items,
+            items: items.map((item) => ({
+                ...item,
+                hostnameControl: hostnamesControl.get(item.idEquipo) ?? null,
+            })),
             /* Equipos que no entran al dashboard, con su explicación */
             excluidos,
             /* EN_STOCK / EN_RIDS: se muestran en una sección aparte */

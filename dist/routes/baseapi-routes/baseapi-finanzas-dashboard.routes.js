@@ -3,10 +3,11 @@ import multer from "multer";
 import { getFinanzasDashboard, } from "../../controllers/baseapi/baseapi-finanzas-dashboard.controller.js";
 import { getResumenCxc, getDocumentosCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc.controller.js";
 import { getOpcionesEnvioCxc, postEnviarFacturaCxc, postEnviarRecordatorioCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc-envios.controller.js";
-import { getClientesCxc, getFichaClienteCxc, patchConfigClienteCxc, putContactoClienteCxc, deleteContactoClienteCxc, } from "../../controllers/baseapi/baseapi-finanzas-clientes-cxc.controller.js";
+import { getClientesCxc, getFichaClienteCxc, getAvisosClienteCxc, patchConfigClienteCxc, putContactoClienteCxc, deleteContactoClienteCxc, } from "../../controllers/baseapi/baseapi-finanzas-clientes-cxc.controller.js";
 import { getPagosDocumentoCxc, postAbonoCxc, deleteAbonoCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc-pagos.controller.js";
 import { postImportarCartola, getMovimientosBanco, postConfirmarMovimiento, postConfirmarPerfectos, postDeshacerMovimiento, postDescartarMovimiento, postRestaurarMovimiento, } from "../../controllers/baseapi/baseapi-finanzas-banco.controller.js";
 import { getConfigCobranzaAuto, patchConfigCobranzaAuto, getCalendarioCobranzaAuto, getColaCobranzaAuto, postPrepararCobranzaAuto, postEnviarCobranzaAuto, postCancelarRecordatorioCobranzaAuto, } from "../../controllers/baseapi/baseapi-finanzas-cobranza-auto.controller.js";
+import { getEstadoCuentaCliente, } from "../../controllers/baseapi/baseapi-finanzas-cliente.controller.js";
 import { auth, } from "../../middlewares/auth.js";
 import { onlyRole, } from "../../middlewares/roles.js";
 const router = Router();
@@ -21,6 +22,7 @@ router.post("/cxc/envios/recordatorio", auth(), onlyRole("ADMINISTRACION", "VENT
 const rolesClientes = onlyRole("ADMINISTRACION", "VENTAS");
 router.get("/cxc/clientes", auth(), rolesClientes, getClientesCxc);
 router.get("/cxc/clientes/:rut", auth(), rolesClientes, getFichaClienteCxc);
+router.get("/cxc/clientes/:rut/avisos", auth(), rolesClientes, getAvisosClienteCxc);
 router.patch("/cxc/clientes/:rut/config", auth(), rolesClientes, patchConfigClienteCxc);
 router.put("/cxc/clientes/:rut/contactos", auth(), rolesClientes, putContactoClienteCxc);
 router.delete("/cxc/clientes/:rut/contactos", auth(), rolesClientes, deleteContactoClienteCxc);
@@ -47,5 +49,7 @@ router.get("/cxc/cobranza-auto/cola", auth(), rolesClientes, getColaCobranzaAuto
 router.post("/cxc/cobranza-auto/preparar", auth(), soloAdministracion, postPrepararCobranzaAuto);
 router.post("/cxc/cobranza-auto/enviar", auth(), soloAdministracion, postEnviarCobranzaAuto);
 router.post("/cxc/cobranza-auto/cola/:id/cancelar", auth(), soloAdministracion, postCancelarRecordatorioCobranzaAuto);
+/* Portal cliente: estado de cuenta (solo CLIENTE; la empresa sale del token o de X-Empresa-Id) */
+router.get("/cliente/estado-cuenta", auth(), onlyRole("CLIENTE"), getEstadoCuentaCliente);
 export default router;
 //# sourceMappingURL=baseapi-finanzas-dashboard.routes.js.map

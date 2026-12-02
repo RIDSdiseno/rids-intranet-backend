@@ -1,6 +1,6 @@
 // src/controllers/baseapi/baseapi-finanzas-clientes-cxc.controller.ts
 import { invalidarCacheCxc, obtenerCalculo } from "./baseapi-finanzas-cxc.controller.js";
-import { ClienteCxcError, eliminarContactoClienteCxc, guardarConfigClienteCxc, guardarContactoClienteCxc, listarClientesCxc, obtenerFichaClienteCxc, } from "../../service/baseapi/finanzas/clientes-cxc.service.js";
+import { ClienteCxcError, eliminarContactoClienteCxc, guardarConfigClienteCxc, guardarContactoClienteCxc, listarClientesCxc, obtenerAvisosClienteCxc, obtenerFichaClienteCxc, } from "../../service/baseapi/finanzas/clientes-cxc.service.js";
 async function documentosAmbasEmpresas(refrescar) {
     const [rids, econnet] = await Promise.all([obtenerCalculo("rids", refrescar), obtenerCalculo("econnet", refrescar)]);
     return { rids: rids.data.documentos, econnet: econnet.data.documentos };
@@ -29,6 +29,16 @@ export async function getFichaClienteCxc(req, res) {
     try {
         const ficha = await obtenerFichaClienteCxc(String(req.params.rut ?? ""), await documentosAmbasEmpresas(false));
         return res.json({ ok: true, data: ficha });
+    }
+    catch (error) {
+        return responderError(res, error);
+    }
+}
+/** GET /cxc/clientes/:rut/avisos: receptores activos y destinatarios del «Pago recibido». */
+export async function getAvisosClienteCxc(req, res) {
+    try {
+        const avisos = await obtenerAvisosClienteCxc(String(req.params.rut ?? ""));
+        return res.json({ ok: true, data: avisos });
     }
     catch (error) {
         return responderError(res, error);

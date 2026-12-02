@@ -9,6 +9,14 @@ export declare function calcularSiglaEmpresa(nombre: string): string;
  *   4+ palabras:  Juan Carlos Perez Soto -> JPEREZ (penultima)
  */
 export declare function calcularParteSolicitante(nombre: string): string | null;
+/** Solicitante de relleno «[SIN SOLICITANTE]»: se trata como equipo sin solicitante. */
+export declare function esSolicitanteDeRelleno(nombre: string): boolean;
+/** Equipo Mac (marca Apple, agente Mac o macOS): no recibe hostname sugerido. */
+export declare function esEquipoMac(datos: {
+    marca?: string | null;
+    agenteVersion?: string | null;
+    sistemaOperativo?: string | null;
+}): boolean;
 export declare function prefijoTipo(tipo: string): string;
 /** Candidato n (1 = sin sufijo), recortando el nombre para respetar el maximo. */
 export declare function armarCandidato(base: string, nombre: string, n: number): string;
@@ -32,6 +40,7 @@ export type HostnameSugeridoResultado = {
  */
 export declare function sugerirHostname(params: {
     tipo: string;
+    esMac?: boolean;
     hostnameActual: string | null;
     nombreEmpresa: string | null;
     nombreSolicitante: string | null;
@@ -43,6 +52,32 @@ export declare function sugerirHostname(params: {
     sigla: string | null;
     parteSolicitante: string | null;
 };
+export type HostnameControl = {
+    sugerido: string | null;
+    coincide: boolean;
+    motivo: string | null;
+    prefijo: string | null;
+    sigla: string | null;
+    parteSolicitante: string | null;
+    sinSolicitante: boolean;
+    repetido: boolean;
+    repeticiones: number;
+    repeticionesCrm: number;
+};
+/**
+ * Hostname sugerido para TODOS los equipos de las empresas indicadas.
+ *
+ * Se calcula por empresa completa (no depende de filtros ni busquedas) para que
+ * cada equipo reciba un nombre distinto:
+ *   1) los equipos cuyo hostname actual ya es valido lo conservan;
+ *   2) el resto, en orden de id, toma el primer candidato libre que no este
+ *      ocupado por otro equipo ni reservado para otro equipo de la empresa
+ *      (correlativos 01, 02, 03... y sufijos 2, 3... para nombres repetidos).
+ *
+ * El detalle del equipo y el agente usan esta misma funcion, asi que todos
+ * muestran la misma sugerencia. Usa 3 consultas en total.
+ */
+export declare function calcularHostnamesEmpresas(empresaIds: number[]): Promise<Map<number, HostnameControl>>;
 /** Carga los datos del equipo y calcula el hostname sugerido. null = equipo no existe. */
 export declare function obtenerHostnameSugerido(idEquipo: number): Promise<HostnameSugeridoResultado | null>;
 //# sourceMappingURL=hostname-sugerido.service.d.ts.map
