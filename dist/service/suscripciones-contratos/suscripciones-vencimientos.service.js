@@ -1,21 +1,60 @@
 // src/service/suscripciones-contratos/suscripciones-vencimientos.service.ts
 /* =========================================================
-   RESUMEN DE VENCIMIENTOS POR EMPRESA (listado de empresas)
+     RESUMEN DE VENCIMIENTOS POR EMPRESA (listado de empresas)
+   y lista de la campana / resumen de pendientes.
 
-   Mismo criterio de fechas que los avisos por correo
-   (suscripciones-avisos.service.ts):
+   Criterio de fechas:
      - fechaRenovacion y fechaTermino se evalúan por separado
      - vencida  = fecha anterior a hoy (Chile)
      - porVencer = hoy .. hoy + mayor umbral (30 días)
 
-   Diferencia: cuenta TODAS las suscripciones activas, tengan o
-   no "Avisar vencimiento" (eso solo controla los correos).
+   Los avisos por correo de suscripciones se eliminaron (03-12-2026):
+   los vencimientos se ven en la campana y en el resumen de pendientes.
 
    Una sola consulta para todas las empresas.
    ========================================================= */
 import { prisma, } from "../../lib/prisma.js";
-import { hoyChile, umbralesAviso, } from "./suscripciones-avisos.service.js";
 const DIA_MS = 86_400_000;
+const ZONA = "America/Santiago";
+const UMBRALES_DEFECTO = [
+    0,
+    1,
+    7,
+    15,
+    30,
+];
+/** "YYYY-MM-DD" de hoy en Chile. */
+export function hoyChile() {
+    return new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: ZONA,
+    }).format(new Date());
+}
+/**
+ * Días de anticipación, de menor a mayor; el mayor es la ventana
+ * de "por vencer". SUSCRIPCIONES_AVISO_DIAS="30,15,7,1,0" (opcional).
+ */
+function umbralesAviso() {
+    const texto = process.env
+        .SUSCRIPCIONES_AVISO_DIAS
+        ?.trim();
+    if (!texto) {
+        return UMBRALES_DEFECTO;
+    }
+    const lista = [
+        ...new Set(texto
+            .split(/[,;\s]+/)
+            .map(Number)
+            .filter((n) => Number.isInteger(n) &&
+            n >= 0 &&
+            n <= 365)),
+    ].sort((a, b) => a - b);
+    return lista.length > 0
+        ? lista
+        : UMBRALES_DEFECTO;
+}
 /** Máximo de ítems por empresa que viajan al front (para el tooltip). */
 const MAX_ITEMS = 15;
 function msDia(clave) {

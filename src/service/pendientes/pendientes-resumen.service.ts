@@ -11,7 +11,9 @@
      - Visitas en PENDIENTE hace más de 24 h (por jornada)
      - Órdenes de taller sin salida
      - Suscripciones vencidas y por vencer
-     - Cotizaciones en BORRADOR de los últimos 30 días
+          - Cotizaciones en BORRADOR de los últimos 30 días
+     - Equipos cuyo agente lleva 30+ días sin reportar
+       (equipos-sin-conexion.service: sin bajas, vendidos ni empresas excluidas)
 
    Si no hay nada en ninguna sección, no se envía.
    ========================================================= */
@@ -29,8 +31,7 @@ import {
 
 import {
     hoyChile,
-    normalizarListaCorreos,
-} from "../suscripciones-contratos/suscripciones-avisos.service.js";
+} from "../suscripciones-contratos/suscripciones-vencimientos.service.js";
 
 import {
     sendEmail,
@@ -39,6 +40,12 @@ import {
 import {
     prisma,
 } from "../../lib/prisma.js";
+
+import {
+    diasAvisoSinConexion,
+    obtenerEquiposSinConexion,
+    type EquipoSinConexion,
+} from "../equipos/equipos-sin-conexion.service.js";
 
 import {
     evaluarCompletitudFichasEmpresas,
@@ -88,7 +95,9 @@ export type DatosResumenPendientes = {
     taller: Taller;
     suscripciones: Suscripciones;
     cotizaciones: Cotizaciones;
-    fichas: FichaIncompleta[]
+    fichas: FichaIncompleta[];
+    /** Equipos con el agente sin reportar hace diasAvisoSinConexion() días o más. */
+    equipos: EquipoSinConexion[];
 };
 
 export type ResultadoResumenPendientes = {
@@ -103,6 +112,7 @@ export type ResultadoResumenPendientes = {
         suscripciones: number;
         cotizaciones: number;
         fichas: number;
+        equipos: number;
     };
     /** Solo con simular: el HTML que se enviaría. */
     html?: string;
@@ -111,6 +121,40 @@ export type ResultadoResumenPendientes = {
 /* =========================================================
    CONFIG
    ========================================================= */
+
+const REGEX_CORREO =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Normaliza una lista de correos: minúsculas, sin repetidos, solo válidos. */
+function normalizarListaCorreos(
+    valor:
+        | string
+        | undefined,
+): string[] {
+    return [
+        ...new Set(
+            String(
+                valor ??
+                "",
+            )
+                .split(
+                    /[,;\s]+/,
+                )
+                .map(
+                    (correo) =>
+                        correo
+                            .trim()
+                            .toLowerCase(),
+                )
+                .filter(
+                    (correo) =>
+                        REGEX_CORREO.test(
+                            correo,
+                        ),
+                ),
+        ),
+    ];
+}
 
 export function correosResumenPendientes(): string[] {
     return normalizarListaCorreos(
@@ -134,6 +178,9 @@ const EMPRESAS_SIN_FICHA = new Set([
 
 /** Faltantes que se listan por sección; el resto va como "y N más". */
 const MAX_FALTANTES_POR_SECCION = 6;
+
+/** Equipos sin conexión que se listan en el correo (el resto: dashboard de agentes). */
+const MAX_EQUIPOS_CORREO = 30;
 
 function escaparHtml(
     valor: unknown,
@@ -279,6 +326,35 @@ function td(
     return `style="${TD_BASE}${extra}"`;
 }
 
+
+/** «HP» + «HP Laptop 15» → «HP Laptop 15»; «HP» + «Sin modelo» → «HP». */
+function marcaModelo(
+    marca: string | null,
+    modelo: string | null,
+): string {
+    const m =
+        (marca ?? "").trim();
+
+    const mo =
+        (modelo ?? "").trim();
+
+    if (
+        !mo ||
+        /^sin modelo$/i.test(mo)
+    ) {
+        return m;
+    }
+
+    if (
+        m &&
+        mo.toLowerCase().startsWith(m.toLowerCase())
+    ) {
+        return mo;
+    }
+
+    return `${m} ${mo}`.trim();
+}
+
 function chip(
     texto: string,
     tono: "rojo" | "ambar" | "normal",
@@ -329,6 +405,7 @@ export function construirCorreoPendientes(
         suscripciones,
         cotizaciones,
         fichas,
+        equipos,
     } = datos;
 
     const nTickets =
@@ -545,6 +622,84 @@ export function construirCorreoPendientes(
             )
             : 100;
 
+
+    /* ---------- Equipos sin conexión del agente ---------- */
+
+    const diasEquipos =
+        diasAvisoSinConexion();
+
+
+    const equiposCorreo =
+        equipos.slice(
+            0,
+            MAX_EQUIPOS_CORREO,
+        );
+
+    /* Equipos por empresa (en el orden de la lista: empresa A-Z) */
+    const porEmpresa =
+        new Map<string, EquipoSinConexion[]>();
+
+    for (const e of equiposCorreo) {
+        const lista =
+            porEmpresa.get(e.empresaNombre) ?? [];
+
+        lista.push(e);
+        porEmpresa.set(e.empresaNombre, lista);
+    }
+
+    /* Total por empresa (de la lista completa, aunque el correo muestre menos) */
+    const totalPorEmpresa =
+        new Map<string, number>();
+
+    for (const e of equipos) {
+        totalPorEmpresa.set(
+            e.empresaNombre,
+            (totalPorEmpresa.get(e.empresaNombre) ?? 0) + 1,
+        );
+    }
+
+    const filasEquipos =
+        [...porEmpresa.entries()].flatMap(
+            ([empresaNombre, lista]) => [
+                `<tr>
+        <td colspan="5" style="padding:8px 8px 6px;background:${COLOR.cabecera};border-bottom:1px solid ${COLOR.linea};font-size:13px;font-weight:700;color:${COLOR.titulo};">${escaparHtml(empresaNombre)} <span style="color:${COLOR.suave};font-weight:400;">(${totalPorEmpresa.get(empresaNombre) ?? lista.length})</span></td>
+    </tr>`,
+                ...lista.map(
+                    (e) => {
+                        const nombre =
+                            e.hostname ??
+                            e.serial ??
+                            `Equipo #${e.id}`;
+
+                        const detalle =
+                            [
+                                marcaModelo(e.marca, e.modelo),
+                                e.hostname && e.serial ? `S/N ${e.serial}` : null,
+                                e.estado !== "ACTIVO" ? e.estado.replace(/_/g, " ").toLowerCase() : null,
+                            ]
+                                .filter(Boolean)
+                                .join(" · ");
+
+                        return `<tr>
+        <td ${TD}>${escaparHtml(nombre)}${detalle ? `<br><span style="color:${COLOR.suave};font-size:12px;">${escaparHtml(detalle)}</span>` : ""}</td>
+        <td ${TD}>${escaparHtml(e.usuarioActual ?? "—")}</td>
+        <td ${td("white-space:nowrap;")}>${escaparHtml(e.agenteVersion ?? "—")}</td>
+        <td ${td("white-space:nowrap;")}>${fechaCorta(e.lastSeenAt)}</td>
+        <td ${TD}>${e.dias >= 90 ? chip(textoDias(e.dias), "rojo") : chip(textoDias(e.dias), "ambar")}</td>
+    </tr>`;
+                    },
+                ),
+            ],
+        );
+
+    const empresasEquipos =
+        new Set(
+            equipos.map(
+                (e) =>
+                    e.empresaNombre,
+            ),
+        ).size;
+
     /* ---------- Resumen superior ---------- */
 
     const fechaDia =
@@ -561,7 +716,7 @@ export function construirCorreoPendientes(
             etiqueta: string,
             detalle: string,
         ) =>
-            `<td style="padding:10px 12px;border:1px solid ${COLOR.linea};border-radius:8px;width:16%;">
+            `<td style="padding:10px 12px;border:1px solid ${COLOR.linea};border-radius:8px;width:14%;">
         <div style="font-size:22px;font-weight:700;color:${COLOR.titulo};">${numero}</div>
         <div style="font-size:12px;color:${COLOR.texto};">${escaparHtml(etiqueta)}</div>
         <div style="font-size:11px;color:${COLOR.suave};">${escaparHtml(detalle)}</div>
@@ -580,6 +735,7 @@ export function construirCorreoPendientes(
     ${tarjeta(suscripciones.length, "Suscripciones", vencidas > 0 ? (vencidas === 1 ? "1 vencida" : `${vencidas} vencidas`) : "Por vencer en 30 días")}
     ${tarjeta(nCotizaciones, "Cotizaciones", "En borrador, últimos 30 días")}
     ${tarjeta(fichas.length, "Fichas incompletas", fichas.length > 0 ? `Promedio ${promedioFichas}%` : "Todas completas")}
+    ${tarjeta(equipos.length, "Sin agente", `${diasEquipos}+ días${equipos.length > 0 ? ` · ${empresasEquipos} empresa(s)` : ""}`)}
     </tr>
 </table>
 
@@ -631,6 +787,17 @@ ${seccion(
         filasFichas,
     )}
 
+
+${seccion(
+        `Equipos con el agente sin reportar (${diasEquipos} días o más)`,
+        equipos.length,
+        ["Equipo", "Usuario", "Versión", "Último reporte", "Sin reportar"],
+        filasEquipos,
+        equipos.length > equiposCorreo.length
+            ? `Se muestran ${equiposCorreo.length} de ${equipos.length}. El resto está en el dashboard de agentes (filtro «Sin conexión»).`
+            : "Sin dados de baja, vendidos, equipos en stock ni empresas excluidas.",
+    )}
+
 <p style="margin:28px 0 0;font-size:11px;color:${COLOR.suave};">Correo automático del CRM RIDS. Mismos datos que la campana de recordatorios.</p>
 </div>`.trim();
 
@@ -641,6 +808,7 @@ ${seccion(
         suscripciones.length > 0 ? `${suscripciones.length} suscripciones` : null,
         nCotizaciones > 0 ? `${nCotizaciones} cotizaciones` : null,
         fichas.length > 0 ? `${fichas.length} fichas incompletas` : null,
+        equipos.length > 0 ? `${equipos.length} equipos sin conexión de agente` : null,
     ].filter(Boolean);
 
     return {
@@ -736,6 +904,7 @@ export async function obtenerDatosResumenPendientes(): Promise<DatosResumenPendi
         suscripciones,
         cotizaciones,
         fichas,
+        equipos,
     ] = await Promise.all([
         obtenerTicketsActivos(
             ROL_RESUMEN,
@@ -757,7 +926,9 @@ export async function obtenerDatosResumenPendientes(): Promise<DatosResumenPendi
             ROL_RESUMEN,
         ),
 
-         obtenerFichasIncompletas(),
+        obtenerFichasIncompletas(),
+
+        obtenerEquiposSinConexion(),
     ]);
 
     return {
@@ -769,6 +940,7 @@ export async function obtenerDatosResumenPendientes(): Promise<DatosResumenPendi
         suscripciones,
         cotizaciones,
         fichas,
+        equipos,
     };
 }
 
@@ -795,8 +967,10 @@ export async function procesarResumenPendientes(
             datos.suscripciones.length,
         cotizaciones:
             datos.cotizaciones.total,
-         fichas:
+        fichas:
             datos.fichas.length,
+        equipos:
+            datos.equipos.length,
     };
 
     const base = {
@@ -812,8 +986,8 @@ export async function procesarResumenPendientes(
         conteos.taller +
         conteos.suscripciones +
         conteos.cotizaciones +
-        conteos.fichas;
-
+        conteos.fichas +
+        conteos.equipos;
     if (
         total ===
         0

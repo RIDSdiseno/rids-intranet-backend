@@ -1,3 +1,5 @@
+/** "YYYY-MM-DD" de hoy en Chile. */
+export declare function hoyChile(): string;
 export type VencimientoSuscripcion = {
     suscripcionId: number;
     productoPlan: string;

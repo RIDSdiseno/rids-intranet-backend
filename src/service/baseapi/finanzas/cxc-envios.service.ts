@@ -16,7 +16,15 @@ import type { EmpresaKey } from "../cobranza/cobranza-estado.service.js";
 import { generarDtePdfBuffer } from "../baseapi-dte-pdf.service.js";
 import { construirAsuntoFactura, enviarCorreoFactura } from "../facturas/factura-email.service.js";
 import { validarDteAntesDeEnviar } from "../facturas/factura-envio.service.js";
-import { construirAsuntoCobranza, enviarCorreoCobranza } from "../cobranza/cobranza-email.service.js";
+import {
+    construirAsuntoCobranza,
+    construirAsuntoCobranzaConsolidado,
+    enviarCorreoCobranza,
+    enviarCorreoCobranzaConsolidado,
+    nombreDocumentoCobranza,
+    type FacturaCorreoCobranza,
+} from "../cobranza/cobranza-email.service.js";
+import { obtenerCalculo } from "../../../controllers/baseapi/baseapi-finanzas-cxc.controller.js";
 
 /* =========================================================
    TYPES
@@ -472,4 +480,269 @@ export async function enviarDocumentoCxc(params: {
     });
 
     return { tipo, modo: modo.modo, enviados, errores: resultados.length - enviados, resultados };
+}
+
+/* =========================================================
+   ENVÍO MASIVO (varias facturas de un mismo cliente)
+   - factura: un correo por factura (reutiliza enviarDocumentoCxc).
+   - recordatorio: un correo por destinatario con todas las facturas
+     (el correo consolidado de la cobranza automática).
+========================================================= */
+
+export const MAX_DOCUMENTOS_MASIVO = 50;
+const MAX_PDF_MASIVO = 10;
+const MAX_BYTES_PDF_MASIVO = 2_500_000;
+
+export type ResultadoEnvioMasivoCxc = {
+    tipo: TipoEnvioCxc;
+    modo: ModoEnvioCxc["modo"];
+    documentos: number;
+    /** Correos que salieron bien. */
+    enviados: number;
+    errores: number;
+    /** documento = "33-123" (reenvío) o null (recordatorio consolidado: un correo con todas). */
+    resultados: Array<{ documento: string | null; email: string; ok: boolean; registrado: boolean; error: string | null }>;
+    /** Facturas que no se enviaron (DTE no válido, sin datos, etc.). */
+    omitidos: Array<{ documento: string; motivo: string }>;
+    /** Documentos cuyo PDF no se adjuntó al consolidado (tope o error). */
+    sinAdjunto: string[];
+};
+
+export type ContactosEnvioCxc = Omit<OpcionesEnvioCxc, "historial">;
+
+/** Contactos del cliente para un envío masivo (no depende de una factura). */
+export async function obtenerContactosEnvioCxc(params: { tipo: TipoEnvioCxc; rutContraparte: string }): Promise<ContactosEnvioCxc> {
+    const rut = normalizarRut(params.rutContraparte);
+    if (!rut) throw new EnvioCxcError("Falta el RUT del cliente.");
+
+    const { receptor, contactos } = await contactosReceptor(params.tipo, rut);
+
+    return { tipo: params.tipo, modo: modoEnvioCxc(params.tipo), receptor, contactos };
+}
+
+function etiquetaDoc(doc: DocumentoEnvioCxc) {
+    return `${doc.tipoDoc}-${doc.folio}`;
+}
+
+export async function enviarDocumentosCxcMasivo(params: {
+    tipo: TipoEnvioCxc;
+    empresaKey: EmpresaKey;
+    documentos: DocumentoEnvioCxc[];
+    emails: string[];
+    usuario: string;
+}): Promise<ResultadoEnvioMasivoCxc> {
+    const { tipo, empresaKey } = params;
+
+    // Sin repetidos (misma factura marcada dos veces).
+    const docs = Array.from(new Map(params.documentos.map((d) => [etiquetaDoc(d), d])).values());
+
+    if (docs.length === 0) throw new EnvioCxcError("Selecciona al menos una factura.");
+    if (docs.length > MAX_DOCUMENTOS_MASIVO) throw new EnvioCxcError(`Máximo ${MAX_DOCUMENTOS_MASIVO} facturas por envío.`);
+
+    const ruts = new Set(docs.map((d) => normalizarRut(d.rutContraparte)));
+    if (ruts.size !== 1) throw new EnvioCxcError("Todas las facturas deben ser del mismo cliente.");
+    const rut = [...ruts][0] ?? "";
+
+    for (const doc of docs) {
+        try {
+            validarDocumento(tipo, doc);
+        } catch (error) {
+            throw new EnvioCxcError(`${etiquetaDoc(doc)}: ${mensaje(error)}`);
+        }
+    }
+
+    const modo = modoEnvioCxc(tipo);
+    if (modo.modo === "BLOQUEADO") {
+        throw new EnvioCxcError(`Envío bloqueado: falta configurar ${modo.variables} en el servidor.`);
+    }
+
+    const emails = Array.from(new Set(params.emails.map(normalizarEmail).filter(Boolean)));
+    if (emails.length === 0) throw new EnvioCxcError("Selecciona al menos un destinatario.");
+    if (emails.length > MAX_DESTINATARIOS) throw new EnvioCxcError(`Máximo ${MAX_DESTINATARIOS} destinatarios por envío.`);
+
+    const invalidos = emails.filter((e) => !EMAIL_RE.test(e));
+    if (invalidos.length) throw new EnvioCxcError(`Correo inválido: ${invalidos.join(", ")}`);
+
+    const resultados: ResultadoEnvioMasivoCxc["resultados"] = [];
+    const omitidos: ResultadoEnvioMasivoCxc["omitidos"] = [];
+    const sinAdjunto: string[] = [];
+
+    const resumen = (): ResultadoEnvioMasivoCxc => {
+        const enviados = resultados.filter((r) => r.ok).length;
+
+        console.log("[CXC ENVÍO] Envío masivo", {
+            tipo,
+            empresa: empresaKey,
+            documentos: docs.map(etiquetaDoc),
+            modo: modo.modo,
+            usuario: params.usuario,
+            enviados,
+            errores: resultados.length - enviados,
+            omitidos: omitidos.length,
+        });
+
+        return { tipo, modo: modo.modo, documentos: docs.length, enviados, errores: resultados.length - enviados, resultados, omitidos, sinAdjunto };
+    };
+
+    const individual = async (doc: DocumentoEnvioCxc) => {
+        try {
+            const r = await enviarDocumentoCxc({ tipo, empresaKey, documento: doc, emails, usuario: params.usuario });
+            for (const x of r.resultados) resultados.push({ documento: etiquetaDoc(doc), ...x });
+        } catch (error) {
+            omitidos.push({ documento: etiquetaDoc(doc), motivo: mensaje(error) });
+        }
+    };
+
+    // Reenvío de facturas (o recordatorio de una sola): un correo por factura.
+    if (tipo === "factura" || docs.length === 1) {
+        for (const doc of docs) await individual(doc);
+        return resumen();
+    }
+
+    // Recordatorio de varias: 1) cada DTE sigue vigente y es del cliente.
+    const vigentes: DocumentoEnvioCxc[] = [];
+
+    for (const doc of docs) {
+        try {
+            const validacion = await validarDteAntesDeEnviar({
+                empresa: empresaKey,
+                periodo: doc.periodo,
+                tipoDoc: doc.tipoDoc,
+                folio: doc.folio,
+                rutContraparte: rut,
+            });
+
+            if (validacion.valido) vigentes.push(doc);
+            else omitidos.push({ documento: etiquetaDoc(doc), motivo: validacion.motivo ?? "El DTE no es válido para envío." });
+        } catch (error) {
+            omitidos.push({ documento: etiquetaDoc(doc), motivo: mensaje(error) });
+        }
+    }
+
+    if (vigentes.length === 0) return resumen();
+
+    const unico = vigentes.length === 1 ? vigentes[0] : undefined;
+    if (unico) {
+        await individual(unico);
+        return resumen();
+    }
+
+    vigentes.sort((a, b) => String(a.fechaVencimiento).localeCompare(String(b.fechaVencimiento)));
+
+    // 2) PDF con tope (cantidad y tamaño); uno que falla no bloquea el correo.
+    const adjuntos: { filename: string; content: Buffer }[] = [];
+    let bytes = 0;
+
+    for (const doc of vigentes) {
+        const nombre = nombreDocumentoCobranza(doc.tipoDoc, doc.folio);
+
+        if (adjuntos.length >= MAX_PDF_MASIVO) {
+            sinAdjunto.push(nombre);
+            continue;
+        }
+
+        try {
+            const pdf = await generarDtePdfBuffer({
+                empresa: empresaKey,
+                periodo: doc.periodo,
+                folio: doc.folio,
+                tipoDTE: doc.tipoDoc,
+                forceRefresh: false,
+            });
+
+            if (bytes + pdf.buffer.length > MAX_BYTES_PDF_MASIVO) {
+                sinAdjunto.push(nombre);
+                continue;
+            }
+
+            adjuntos.push({ filename: pdf.filename, content: pdf.buffer });
+            bytes += pdf.buffer.length;
+        } catch (error) {
+            console.error("[CXC ENVÍO] No se pudo generar el PDF", { folio: doc.folio, error: mensaje(error) });
+            sinAdjunto.push(nombre);
+        }
+    }
+
+    // 3) Saldo total abierto del cliente con la empresa.
+    const { data } = await obtenerCalculo(empresaKey, false);
+    const abiertos = data.documentos.filter(
+        (d) => (d.estado === "PENDIENTE" || d.estado === "VENCIDO") && normalizarRut(d.rutContraparte) === rut,
+    );
+
+    const facturas: FacturaCorreoCobranza[] = vigentes.map((d) => ({
+        tipoDoc: d.tipoDoc,
+        folio: d.folio,
+        fechaVencimiento: d.fechaVencimiento ?? "",
+        diasDiferencia: d.diasDiferencia ?? 0,
+        saldo: d.saldo,
+    }));
+
+    const asunto = construirAsuntoCobranzaConsolidado({ empresaKey, facturas });
+    const { contactos } = await contactosReceptor("recordatorio", rut);
+    const nombres = new Map(contactos.map((c) => [c.email, c.nombre]));
+    const razonSocial = vigentes.find((d) => d.razonSocial)?.razonSocial ?? null;
+    const ahora = new Date();
+    const ciclo = `MANUAL-${ahora.toISOString()}`;
+
+    // 4) Un correo por destinatario; en modo real queda un registro por factura.
+    for (const email of emails) {
+        const nombreDestino = nombres.get(email) ?? null;
+
+        const envio = await enviarCorreoCobranzaConsolidado({
+            empresaKey,
+            emailDestino: email,
+            nombreDestino,
+            razonSocial,
+            facturas,
+            totalCliente: {
+                saldo: abiertos.reduce((total, d) => total + d.saldo, 0),
+                documentos: abiertos.length,
+            },
+            adjuntos,
+            documentosSinAdjunto: sinAdjunto,
+        });
+
+        if (!envio.ok) {
+            resultados.push({ documento: null, email, ok: false, registrado: false, error: envio.error ?? "Error desconocido al enviar." });
+            continue;
+        }
+
+        if (modo.modo !== "REAL") {
+            resultados.push({ documento: null, email, ok: true, registrado: false, error: null });
+            continue;
+        }
+
+        try {
+            await prisma.rcvRecordatorioEnvio.createMany({
+                data: vigentes.map((d) => ({
+                    empresaKey,
+                    tipoRcv: "ventas",
+                    tipoDoc: d.tipoDoc,
+                    folio: d.folio,
+                    rutContraparte: rut,
+                    razonSocial: d.razonSocial,
+                    tipoRecordatorio: "MANUAL",
+                    emailDestino: email,
+                    nombreDestino,
+                    asunto,
+                    estado: "ENVIADO",
+                    automatico: false,
+                    fechaVencimiento: isoADate(d.fechaVencimiento),
+                    diasDiferencia: d.diasDiferencia,
+                    montoTotal: d.saldo,
+                    enviadoAt: ahora,
+                    cicloVencimiento: ciclo,
+                    intentos: 1,
+                    ultimoIntentoAt: ahora,
+                })),
+            });
+
+            resultados.push({ documento: null, email, ok: true, registrado: true, error: null });
+        } catch (error) {
+            console.error("[CXC ENVÍO] Correo enviado pero no se pudo registrar", { email, error: mensaje(error) });
+            resultados.push({ documento: null, email, ok: true, registrado: false, error: `Enviado, pero no se pudo registrar: ${mensaje(error)}` });
+        }
+    }
+
+    return resumen();
 }

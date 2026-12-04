@@ -25,14 +25,21 @@ export function cleanString(value) {
         ? text
         : null);
 }
+/*
+ * Outlook guarda el nombre del archivo de datos como <correo>.ost / .pst / .nst.
+ * Esas extensiones no son dominios reales: se quitan del final del correo.
+ */
+function quitarExtensionDatosOutlook(email) {
+    return email.replace(/\.(ost|pst|nst)$/i, "");
+}
 function normalizeEmailFromUnknown(value) {
     const raw = cleanString(value);
     if (!raw) {
         return null;
     }
-    const normalized = raw
+    const normalized = quitarExtensionDatosOutlook(raw
         .trim()
-        .toLowerCase();
+        .toLowerCase());
     /*
      * Primero comprobamos si el valor completo
      * ya es un email válido.
@@ -59,7 +66,7 @@ function normalizeEmailFromUnknown(value) {
     if (!match?.[0]) {
         return null;
     }
-    return (match[0]
+    return quitarExtensionDatosOutlook(match[0]
         .trim()
         .toLowerCase());
 }
@@ -1345,6 +1352,21 @@ export async function receiveEquipoAgentInventory(req, res) {
                 motivoRevisionSolicitante =
                     "El agente no detectó un email real para asignar solicitante.";
             }
+        }
+        /*
+   * Revisión ya confirmada a mano desde la ficha: no se vuelve a pedir
+   * mientras el solicitante siga siendo el confirmado y el agente
+   * detecte el mismo correo (si detecta otro, el aviso vuelve).
+   */
+        const correoComparable = (valor) => typeof valor === "string" ? valor.trim().toLowerCase() : "";
+        if (requiereRevisionSolicitante &&
+            equipo?.solicitanteConfirmadoAt &&
+            idSolicitanteFinal !== null &&
+            idSolicitanteFinal === equipo.solicitanteConfirmadoId &&
+            correoComparable(solicitanteDetectadoEmailFinal) ===
+                correoComparable(equipo.solicitanteConfirmadoEmail)) {
+            requiereRevisionSolicitante = false;
+            motivoRevisionSolicitante = null;
         }
         const equipoUpdateData = {
             lastSeenAt: new Date(),

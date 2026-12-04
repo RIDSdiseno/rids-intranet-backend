@@ -2,7 +2,7 @@ import { Router, } from "express";
 import multer from "multer";
 import { getFinanzasDashboard, } from "../../controllers/baseapi/baseapi-finanzas-dashboard.controller.js";
 import { getResumenCxc, getDocumentosCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc.controller.js";
-import { getOpcionesEnvioCxc, postEnviarFacturaCxc, postEnviarRecordatorioCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc-envios.controller.js";
+import { getOpcionesEnvioCxc, postEnviarFacturaCxc, postEnviarRecordatorioCxc, getContactosEnvioCxc, postEnviarMasivoCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc-envios.controller.js";
 import { getClientesCxc, getFichaClienteCxc, getAvisosClienteCxc, patchConfigClienteCxc, putContactoClienteCxc, deleteContactoClienteCxc, } from "../../controllers/baseapi/baseapi-finanzas-clientes-cxc.controller.js";
 import { getPagosDocumentoCxc, postAbonoCxc, deleteAbonoCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc-pagos.controller.js";
 import { postImportarCartola, getMovimientosBanco, postConfirmarMovimiento, postConfirmarPerfectos, postDeshacerMovimiento, postDescartarMovimiento, postRestaurarMovimiento, } from "../../controllers/baseapi/baseapi-finanzas-banco.controller.js";
@@ -18,6 +18,9 @@ router.get("/cxc/documentos", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getD
 router.get("/cxc/envios/opciones", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getOpcionesEnvioCxc);
 router.post("/cxc/envios/factura", auth(), onlyRole("ADMINISTRACION", "VENTAS"), postEnviarFacturaCxc);
 router.post("/cxc/envios/recordatorio", auth(), onlyRole("ADMINISTRACION", "VENTAS"), postEnviarRecordatorioCxc);
+/* Envío masivo: varias facturas de un mismo cliente */
+router.get("/cxc/envios/contactos", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getContactosEnvioCxc);
+router.post("/cxc/envios/masivo", auth(), onlyRole("ADMINISTRACION", "VENTAS"), postEnviarMasivoCxc);
 /* Fase 3a: Clientes unificado */
 const rolesClientes = onlyRole("ADMINISTRACION", "VENTAS");
 router.get("/cxc/clientes", auth(), rolesClientes, getClientesCxc);

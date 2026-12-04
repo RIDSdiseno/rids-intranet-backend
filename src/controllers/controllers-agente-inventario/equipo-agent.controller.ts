@@ -2509,6 +2509,26 @@ export async function receiveEquipoAgentInventory(req: Request, res: Response) {
             }
         }
 
+        /*
+   * Revisión ya confirmada a mano desde la ficha: no se vuelve a pedir
+   * mientras el solicitante siga siendo el confirmado y el agente
+   * detecte el mismo correo (si detecta otro, el aviso vuelve).
+   */
+        const correoComparable = (valor: unknown) =>
+            typeof valor === "string" ? valor.trim().toLowerCase() : "";
+
+        if (
+            requiereRevisionSolicitante &&
+            equipo?.solicitanteConfirmadoAt &&
+            idSolicitanteFinal !== null &&
+            idSolicitanteFinal === equipo.solicitanteConfirmadoId &&
+            correoComparable(solicitanteDetectadoEmailFinal) ===
+            correoComparable(equipo.solicitanteConfirmadoEmail)
+        ) {
+            requiereRevisionSolicitante = false;
+            motivoRevisionSolicitante = null;
+        }
+
         const equipoUpdateData: any = {
             lastSeenAt: new Date(),
             agenteActivo: true,

@@ -576,7 +576,8 @@ export async function obtenerAplicacionesNotasCredito(
                     rutContraparte
                 )
             );
-
+            
+            /*
             console.log(
                 "[COBRANZA NC] ↩️ Nota de Crédito anulada por Nota de Débito",
                 {
@@ -597,7 +598,7 @@ export async function obtenerAplicacionesNotasCredito(
                             .razonRef ??
                         null,
                 }
-            );
+            ); */
         }
 
         /*
@@ -615,6 +616,7 @@ export async function obtenerAplicacionesNotasCredito(
                 )
             );
 
+            /*
             console.log(
                 "[COBRANZA NC] ↩️ Nota de Débito identificada como reversa exclusiva de NC",
                 {
@@ -627,7 +629,7 @@ export async function obtenerAplicacionesNotasCredito(
                     referencias:
                         referenciasReversaNc.length,
                 }
-            );
+            ); */
         }
 
     }
@@ -672,6 +674,7 @@ export async function obtenerAplicacionesNotasCredito(
                 )
             )
         ) {
+            /*
             console.log(
                 "[COBRANZA NC] ⏭ Nota de Crédito omitida porque fue anulada por Nota de Débito",
                 {
@@ -681,7 +684,7 @@ export async function obtenerAplicacionesNotasCredito(
 
                     rutContraparte,
                 }
-            );
+            ); */
 
             continue;
         }
@@ -1016,7 +1019,8 @@ export async function obtenerAplicacionesNotasCredito(
             );
         }
     }
-
+    
+    /*
     console.log(
         `[COBRANZA NC] ${empresa.toUpperCase()} aplicaciones de NC resueltas`,
         {
@@ -1029,7 +1033,7 @@ export async function obtenerAplicacionesNotasCredito(
             notasDebitoSoloReversa:
                 notasDebitoSoloReversa.size,
         }
-    );
+    ); */
 
     return {
         aplicaciones,

@@ -644,26 +644,29 @@ export async function getVentasRcvBaseApi(req, res) {
             const dataFiltrada = rutCliente
                 ? filtrarRcvPorRutCliente(resultado.data, rutCliente, "ventas")
                 : resultado.data;
-            console.log("[RCV FILTRO RESULTADO]", {
-                empresa,
-                rutCliente,
-                keysOriginal: resultado.data ? Object.keys(resultado.data) : [],
-                keysFiltrada: dataFiltrada ? Object.keys(dataFiltrada) : [],
-                totalDataDatosOriginal: Array.isArray(resultado.data?.data?.datos)
-                    ? resultado.data.data.datos.length
-                    : null,
-                totalDataDatosFiltrada: Array.isArray(dataFiltrada?.data?.datos)
-                    ? dataFiltrada.data.datos.length
-                    : null,
-                muestraFiltrada: Array.isArray(dataFiltrada?.data?.datos)
-                    ? dataFiltrada.data.datos.slice(0, 5).map((d) => ({
-                        folio: d.Folio,
-                        rut: d["Rut cliente"] ?? d["RUT Cliente"],
-                        razonSocial: d["Razon Social"] ?? d["Razón Social"],
-                        empresaOrigen: empresa,
-                    }))
-                    : null,
-            });
+            /* console.log("[RCV FILTRO RESULTADO]", {
+                 empresa,
+                 rutCliente,
+                 keysOriginal: resultado.data ? Object.keys(resultado.data) : [],
+                 keysFiltrada: dataFiltrada ? Object.keys(dataFiltrada) : [],
+
+                 totalDataDatosOriginal: Array.isArray(resultado.data?.data?.datos)
+                     ? resultado.data.data.datos.length
+                     : null,
+
+                 totalDataDatosFiltrada: Array.isArray(dataFiltrada?.data?.datos)
+                     ? dataFiltrada.data.datos.length
+                     : null,
+
+                 muestraFiltrada: Array.isArray(dataFiltrada?.data?.datos)
+                     ? dataFiltrada.data.datos.slice(0, 5).map((d: any) => ({
+                         folio: d.Folio,
+                         rut: d["Rut cliente"] ?? d["RUT Cliente"],
+                         razonSocial: d["Razon Social"] ?? d["Razón Social"],
+                         empresaOrigen: empresa,
+                     }))
+                     : null,
+             });*/
             return {
                 empresa,
                 cached: resultado.cached,

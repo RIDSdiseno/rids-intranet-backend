@@ -1,6 +1,8 @@
 // src/jobs/mercado-publico-avisos.cron.ts
 import cron from "node-cron";
 
+import { tomarEjecucionDiaria } from "./cron-ejecucion-diaria.js";
+
 import {
     sincronizarHitosLicitacionesVigentes,
     sincronizarHitosNuevasPorCerrar,
@@ -35,9 +37,10 @@ const HORA_DEFECTO =
  * Cada paso es independiente: si falla la API, igual se envían los
  * avisos con los datos guardados.
  *
- * Si el backend se reinicia después de esa hora (deploy), a los 2 minutos
- * corre SOLO el paso 2 (sin consultar la API). No duplica: lo enviado
- * queda en LicitacionHitoAviso.
+ * Si el backend arranca después de esa hora y HOY todavía no corrió
+ * (servidor caído a esa hora), a los 2 minutos corre SOLO el paso 2 (sin
+ * consultar la API). Si ya corrió hoy, un redeploy no envía nada
+ * (CronEjecucionDiaria).
  *
  * MERCADO_PUBLICO_AVISOS_CRON=false → desactivado.
  * En local SIEMPRE false: el .env apunta a producción y enviaría avisos reales.
@@ -90,6 +93,17 @@ export function startMercadoPublicoAvisosCron() {
                 true;
 
             try {
+                /* Una vez al día: si ya corrió hoy (cron o arranque), no repite. */
+                if (
+                    !(await tomarEjecucionDiaria(
+                        "mercado-publico-avisos",
+                        LOG,
+                        origen,
+                    ))
+                ) {
+                    return;
+                }
+
                 let cambiosEstado: CambioEstadoLicitacion[] =
                     [];
 

@@ -134,6 +134,10 @@ export declare function getInventarioByEmpresa(params: InventarioParams): Promis
     requiereRevisionSolicitante: boolean;
     solicitanteDetectadoEmail: string | null;
     solicitanteDetectadoId: number | null;
+    solicitanteConfirmadoAt: Date | null;
+    solicitanteConfirmadoId: number | null;
+    solicitanteConfirmadoEmail: string | null;
+    solicitanteConfirmadoPor: string | null;
     usuarioActual: string | null;
     observaciones: string | null;
     mantGeneralConfigPath: string | null;

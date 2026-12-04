@@ -254,15 +254,16 @@ function claveDocumento(tipoDoc: string, folio: string, rut: string): string {
 
    - RIDS: 30 días desde la emisión. Solo cuando el documento no
      tiene ningún vencimiento (SIN_FECHA).
-   - ECONNET: día 1 del mes siguiente a la emisión (si se emite el
-     día 1, vence ese mismo día). PRIORITARIO: reemplaza los días de
+     - ECONNET: día 1 del mes siguiente a la emisión (también si se
+     emite el día 1: vence el 1 del mes siguiente; cambio 04-12-2026).
+     PRIORITARIO: reemplaza los días de
      crédito del receptor (RECEPTOR_COBRANZA / DETALLE_EMPRESA) y los
      vencimientos que el cron guardó calculados por días de crédito
      (RcvVencimiento DIAS_CREDITO). Se respetan MANUAL, DUEMINT,
      LEGACY, DTE, DTE_CACHE, RCV y la fecha del propio documento.
 
-   Solo afecta a este resumen. La cobranza automática sigue con su
-   lógica (Fase 5).
+     Lo usan la pestaña Facturas, Clientes, el portal del cliente y,
+   desde la Fase 5a, la preparación de la cobranza automática.
    ========================================================= */
 
 type PlazoEmpresa = { tipo: "DIAS"; dias: number; prioritario: boolean } | { tipo: "DIA_1_MES_SIGUIENTE"; prioritario: boolean };
@@ -285,12 +286,11 @@ function utcAIso(ms: number): string {
 
 /** Vencimiento según el plazo de la empresa (YYYY-MM-DD). */
 export function vencimientoPorPlazo(fechaEmision: string, plazo: PlazoEmpresa): string {
-    const [ano, mes, dia] = fechaEmision.split("-").map(Number) as [number, number, number];
+    const [ano, mes] = fechaEmision.split("-").map(Number) as [number, number, number];
 
     if (plazo.tipo === "DIAS") return utcAIso(isoAUtc(fechaEmision) + plazo.dias * MS_DIA);
-    if (dia === 1) return fechaEmision;
 
-    return utcAIso(Date.UTC(ano, mes, 1)); // mes es 1-12: Date.UTC(ano, mes, 1) = día 1 del mes siguiente
+    return utcAIso(Date.UTC(ano, mes, 1)); // mes es 1-12: Date.UTC(ano, mes, 1) = día 1 del mes siguiente (diciembre → 1 de enero) // mes es 1-12: Date.UTC(ano, mes, 1) = día 1 del mes siguiente
 }
 
 /* =========================================================

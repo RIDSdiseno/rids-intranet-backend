@@ -210,13 +210,10 @@ async function consultarRcvNormalBaseApi(params: {
         empresa,
         endpoint,
         body,
-        tipo,
         cacheTipo,
         mesNormalizado,
         anoNormalizado,
         rutEmpresa,
-        periodo,
-        tipoBaseApi,
         forceRefresh,
     } = params;
 
@@ -233,15 +230,15 @@ async function consultarRcvNormalBaseApi(params: {
         });
 
         if (cached) {
-            console.log("✅ BaseAPI RCV cache HIT:", {
-                empresa,
-                rutEmpresa,
-                tipo,
-                cacheTipo,
-                mes: mesNormalizado,
-                ano: anoNormalizado,
-                updatedAt: cached.updatedAt,
-            });
+            /* console.log("✅ BaseAPI RCV cache HIT:", {
+                 empresa,
+                 rutEmpresa,
+                 tipo,
+                 cacheTipo,
+                 mes: mesNormalizado,
+                 ano: anoNormalizado,
+                 updatedAt: cached.updatedAt,
+             }); */
 
             return {
                 cached: true,
@@ -251,7 +248,7 @@ async function consultarRcvNormalBaseApi(params: {
             };
         }
     }
-
+    /*
     console.log("📡 BaseAPI RCV cache MISS, consultando API:", {
         empresa,
         endpoint,
@@ -267,7 +264,7 @@ async function consultarRcvNormalBaseApi(params: {
         baseUrl: process.env.BASEAPI_URL ?? "https://api.baseapi.cl",
         hasBaseApiKey: Boolean(process.env.BASEAPI_KEY),
         baseApiKeyLength: process.env.BASEAPI_KEY?.length ?? 0,
-    });
+    }); */
 
     const response = await baseApiClient.post(endpoint, body);
 
@@ -312,6 +309,7 @@ async function consultarComprasPendientesBaseApi(params: {
     const endpointPendientes = `/api/v1/sii/rcv/${periodo}/compra/pendientes`;
 
     try {
+        /*
         console.log("📡 BaseAPI RCV compras pendientes, consultando API:", {
             empresa,
             endpoint: endpointPendientes,
@@ -321,7 +319,7 @@ async function consultarComprasPendientesBaseApi(params: {
             rutEmpresa: body.rut_empresa,
             hasPasswordSii: Boolean(body.password),
             cache: "NO_CACHE",
-        });
+        }); */
 
         const response = await baseApiClient.post(endpointPendientes, body);
 
@@ -485,7 +483,7 @@ export async function consultarRcvBaseApi(params: ConsultarRcvParams) {
             });
         }
 
-        console.log("✅ BaseAPI RCV response preparada:", {
+        /* console.log("✅ BaseAPI RCV response preparada:", {
             empresa,
             endpoint,
             status: normalResult.status,
@@ -496,7 +494,7 @@ export async function consultarRcvBaseApi(params: ConsultarRcvParams) {
             incluyePendientes: tipo === "compras" && incluirPendientes,
             pendientesOk: pendientesResult?.ok ?? null,
             durationMs: Date.now() - startedAt,
-        });
+        }); */
 
         return {
             cached: normalResult.cached,

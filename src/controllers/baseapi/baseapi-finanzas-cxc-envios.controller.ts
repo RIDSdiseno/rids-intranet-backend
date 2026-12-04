@@ -21,7 +21,10 @@ import { buscarDocumentoCxc } from "./baseapi-finanzas-cxc.controller.js";
 
 import {
     EnvioCxcError,
+    MAX_DOCUMENTOS_MASIVO,
     enviarDocumentoCxc,
+    enviarDocumentosCxcMasivo,
+    obtenerContactosEnvioCxc,
     obtenerOpcionesEnvioCxc,
     type TipoEnvioCxc,
 } from "../../service/baseapi/finanzas/cxc-envios.service.js";
@@ -97,3 +100,68 @@ function enviar(tipo: TipoEnvioCxc) {
 
 export const postEnviarFacturaCxc = enviar("factura");
 export const postEnviarRecordatorioCxc = enviar("recordatorio");
+
+/* =========================================================
+   ENVÍO MASIVO (varias facturas de un mismo cliente)
+
+   GET  /baseapi/finanzas/cxc/envios/contactos?tipo&rutContraparte
+   POST /baseapi/finanzas/cxc/envios/masivo
+        Body: { tipo, empresa, documentos: [{ tipoDoc, folio, rutContraparte }], emails }
+   ========================================================= */
+
+export async function getContactosEnvioCxc(req: Request, res: Response) {
+    try {
+        const tipo = parseTipo(req.query.tipo);
+        const data = await obtenerContactosEnvioCxc({ tipo, rutContraparte: String(req.query.rutContraparte ?? "") });
+
+        return res.json({ ok: true, data });
+    } catch (error) {
+        return responderError(res, error);
+    }
+}
+
+export async function postEnviarMasivoCxc(req: Request, res: Response) {
+    try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const tipo = parseTipo(body.tipo);
+        const lista = Array.isArray(body.documentos) ? (body.documentos as Record<string, unknown>[]) : [];
+
+        if (lista.length === 0) throw new EnvioCxcError("Selecciona al menos una factura.");
+        if (lista.length > MAX_DOCUMENTOS_MASIVO) throw new EnvioCxcError(`Máximo ${MAX_DOCUMENTOS_MASIVO} facturas por envío.`);
+
+        type Resuelto = Awaited<ReturnType<typeof buscarDocumentoCxc>>;
+        const resueltos: Array<{ empresaKey: Resuelto["empresaKey"]; documento: NonNullable<Resuelto["documento"]> }> = [];
+        for (const item of lista) {
+            const { empresaKey, documento } = await buscarDocumentoCxc({
+                empresa: body.empresa,
+                tipoDoc: item?.tipoDoc,
+                folio: item?.folio,
+                rutContraparte: item?.rutContraparte,
+            });
+
+            if (!documento) {
+                throw new EnvioCxcError(
+                    `No se encontró la factura ${String(item?.tipoDoc ?? "")}-${String(item?.folio ?? "")} en cuentas por cobrar. Usa «Recalcular» e inténtalo de nuevo.`,
+                );
+            }
+
+            resueltos.push({ empresaKey, documento });
+        }
+
+        const empresaKey = resueltos[0]!.empresaKey;
+        const emails = Array.isArray(body.emails) ? body.emails.map((e) => String(e ?? "")) : [];
+        const user = req.user as { id?: number; email?: string } | undefined;
+
+        const data = await enviarDocumentosCxcMasivo({
+            tipo,
+            empresaKey,
+            documentos: resueltos.map((r) => r.documento),
+            emails,
+            usuario: user?.email ?? String(user?.id ?? "desconocido"),
+        });
+
+        return res.json({ ok: true, data });
+    } catch (error) {
+        return responderError(res, error);
+    }
+}

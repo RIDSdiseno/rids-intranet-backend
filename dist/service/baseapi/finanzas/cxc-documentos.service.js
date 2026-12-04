@@ -1,6 +1,6 @@
 // src/service/baseapi/finanzas/cxc-documentos.service.ts
 /* =========================================================
-   CUENTAS POR COBRAR (estilo Duemint) — SOLO LECTURA
+   CUENTAS POR COBRAR — SOLO LECTURA
 
    Fuente única para el Resumen de Finanzas:
    - Documentos: todos los caches RCV de ventas (SiiApiCache),
@@ -140,12 +140,10 @@ function utcAIso(ms) {
 }
 /** Vencimiento según el plazo de la empresa (YYYY-MM-DD). */
 export function vencimientoPorPlazo(fechaEmision, plazo) {
-    const [ano, mes, dia] = fechaEmision.split("-").map(Number);
+    const [ano, mes] = fechaEmision.split("-").map(Number);
     if (plazo.tipo === "DIAS")
         return utcAIso(isoAUtc(fechaEmision) + plazo.dias * MS_DIA);
-    if (dia === 1)
-        return fechaEmision;
-    return utcAIso(Date.UTC(ano, mes, 1)); // mes es 1-12: Date.UTC(ano, mes, 1) = día 1 del mes siguiente
+    return utcAIso(Date.UTC(ano, mes, 1)); // mes es 1-12: Date.UTC(ano, mes, 1) = día 1 del mes siguiente (diciembre → 1 de enero) // mes es 1-12: Date.UTC(ano, mes, 1) = día 1 del mes siguiente
 }
 export function inferirNotasCreditoSinXml(ncs, facturas) {
     const asignaciones = [];

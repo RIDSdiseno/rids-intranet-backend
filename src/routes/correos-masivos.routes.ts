@@ -17,6 +17,15 @@ import {
   uploadPlantillaCorreo,
 } from "../service/correos-masivos/correos-masivos-upload.middleware.js";
 
+import {
+  getCorreoProgramado,
+  getCorreosProgramados,
+  postCancelarCorreoProgramado,
+  postCorreoProgramado,
+  postEnviarAhoraCorreoProgramado,
+  putCorreoProgramado,
+} from "../controllers/correos-masivos-programados.controller.js";
+
 import { requireAuth } from "../middlewares/auth.js";
 import { onlyRole } from "../middlewares/roles.js";
 
@@ -78,6 +87,40 @@ correoMasivoRouter.post(
 correoMasivoRouter.get(
   "/enviar-masivo/status/:id",
   obtenerEstadoEnvioMasivo
+);
+
+// =====================================================
+// ENVÍOS PROGRAMADOS (una sola vez, fecha y hora)
+// =====================================================
+
+correoMasivoRouter.get(
+  "/programados",
+  getCorreosProgramados
+);
+
+correoMasivoRouter.get(
+  "/programados/:id",
+  getCorreoProgramado
+);
+
+correoMasivoRouter.post(
+  "/programados",
+  postCorreoProgramado
+);
+
+correoMasivoRouter.put(
+  "/programados/:id",
+  putCorreoProgramado
+);
+
+correoMasivoRouter.post(
+  "/programados/:id/cancelar",
+  postCancelarCorreoProgramado
+);
+
+correoMasivoRouter.post(
+  "/programados/:id/enviar-ahora",
+  postEnviarAhoraCorreoProgramado
 );
 
 export default correoMasivoRouter;

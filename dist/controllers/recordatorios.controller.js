@@ -2,6 +2,7 @@
 import { AreaGestioo, EstadoCotizacionGestioo, EstadoRecordatorio, EstadoVisita, OrigenRecordatorio, Prisma, TicketStatus, } from "@prisma/client";
 import { prismaBase as prisma } from "../lib/prisma.js";
 import { vencimientosSuscripcionesCampana, } from "../service/suscripciones-contratos/suscripciones-vencimientos.service.js";
+import { diasAvisoSinConexion, obtenerEquiposSinConexion, } from "../service/equipos/equipos-sin-conexion.service.js";
 const DIAS_EXPIRACION_RECORDATORIO = 3;
 /* =====================================================
    HELPERS
@@ -173,6 +174,54 @@ const ROLES_TALLER_CAMPANA = new Set([
     "TECNICO",
     "VENTAS",
 ]);
+/**
+ * Equipos con el agente sin reportar, agrupados por empresa,
+ * para la pestaña «Equipos» de la campana (mismo criterio que el resumen diario).
+ * Si falla, devuelve la sección vacía para no romper el resto de la campana.
+ */
+async function obtenerEquiposSinAgenteCampana() {
+    const diasUmbral = diasAvisoSinConexion();
+    try {
+        const equipos = await obtenerEquiposSinConexion();
+        const porEmpresa = new Map();
+        for (const equipo of equipos) {
+            const empresaId = equipo.empresaId ?? 0;
+            let grupo = porEmpresa.get(empresaId);
+            if (!grupo) {
+                grupo = {
+                    empresaId,
+                    empresaNombre: equipo.empresaNombre,
+                    total: 0,
+                    maxDias: 0,
+                    equipos: [],
+                };
+                porEmpresa.set(empresaId, grupo);
+            }
+            grupo.total += 1;
+            grupo.maxDias = Math.max(grupo.maxDias, equipo.dias);
+            grupo.equipos.push({
+                id: equipo.id,
+                hostname: equipo.hostname,
+                serial: equipo.serial,
+                marca: equipo.marca,
+                modelo: equipo.modelo,
+                usuarioActual: equipo.usuarioActual,
+                lastSeenAt: equipo.lastSeenAt,
+                dias: equipo.dias,
+            });
+        }
+        return {
+            diasUmbral,
+            total: equipos.length,
+            /* El servicio ya viene ordenado por empresa y días */
+            empresas: [...porEmpresa.values()],
+        };
+    }
+    catch (error) {
+        console.error("Error obteniendo equipos sin agente para la campana:", error);
+        return { diasUmbral, total: 0, empresas: [] };
+    }
+}
 /**
  * Estados que cierran una orden.
  * DetalleTrabajoGestioo.estado es texto libre: se compara sin mayúsculas.
@@ -776,7 +825,7 @@ export async function obtenerMisRecordatorios(req, res) {
         /* Taller y vencimientos: solo roles internos (no CLIENTE) */
         const esInterno = !!rol &&
             ROLES_TALLER_CAMPANA.has(rol);
-        const [taller, suscripciones, visitasVencidas, ticketsActivos, cotizacionesBorrador,] = await Promise.all([
+        const [taller, suscripciones, visitasVencidas, ticketsActivos, cotizacionesBorrador, equiposSinAgente,] = await Promise.all([
             obtenerOrdenesTallerPendientes(rol),
             esInterno
                 ? vencimientosSuscripcionesCampana()
@@ -784,6 +833,9 @@ export async function obtenerMisRecordatorios(req, res) {
             obtenerVisitasVencidas(rol, tecnicoId),
             obtenerTicketsActivos(rol),
             obtenerCotizacionesBorrador(rol),
+            esInterno
+                ? obtenerEquiposSinAgenteCampana()
+                : Promise.resolve(null),
         ]);
         return res.json({
             data: recordatorios,
@@ -792,7 +844,8 @@ export async function obtenerMisRecordatorios(req, res) {
             suscripciones,
             visitasVencidas,
             ticketsActivos,
-            cotizacionesBorrador
+            cotizacionesBorrador,
+            equiposSinAgente
         });
     }
     catch (error) {

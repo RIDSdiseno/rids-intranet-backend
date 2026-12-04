@@ -11,7 +11,8 @@ import {
   deleteEquipo,
   reassignEquipos,
   getEquipoHistorial,
-  recalcularAnioPcEquipos
+  recalcularAnioPcEquipos,
+  confirmarSolicitanteEquipo,
 } from "../controllers/equipos.controller.js";
 import { auth, soloLecturaCliente  } from "../middlewares/auth.js";
 
@@ -63,6 +64,14 @@ equiposRouter.get(
   requireNumericId,
   onlyRole("ADMIN", "ADMINISTRACION", "TECNICO", "VENTAS"),
   asyncHandler(getHostnameSugerido)
+);
+
+// Confirmar la revisión del solicitante detectado por el agente (solo internos)
+equiposRouter.post(
+  "/:id/confirmar-solicitante",
+  requireNumericId,
+  onlyRole("ADMIN", "ADMINISTRACION", "TECNICO"),
+  asyncHandler(confirmarSolicitanteEquipo)
 );
 
 // Leer uno

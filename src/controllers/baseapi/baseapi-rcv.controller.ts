@@ -1237,7 +1237,8 @@ export async function getVentasRcvBaseApi(req: Request, res: Response) {
                     ? filtrarRcvPorRutCliente(resultado.data, rutCliente, "ventas")
                     : resultado.data;
 
-                console.log("[RCV FILTRO RESULTADO]", {
+
+               /* console.log("[RCV FILTRO RESULTADO]", {
                     empresa,
                     rutCliente,
                     keysOriginal: resultado.data ? Object.keys(resultado.data) : [],
@@ -1259,7 +1260,7 @@ export async function getVentasRcvBaseApi(req: Request, res: Response) {
                             empresaOrigen: empresa,
                         }))
                         : null,
-                });
+                });*/
 
                 return {
                     empresa,

@@ -2512,6 +2512,91 @@ export async function deleteEquipo(req, res) {
         return res.status(500).json({ error: "Error al eliminar equipo" });
     }
 }
+/* ================== CONFIRMAR REVISIÓN DE SOLICITANTE ================== */
+// POST /api/equipos/:id/confirmar-solicitante  { accion: "MANTENER" | "USAR_DETECTADO" }
+export async function confirmarSolicitanteEquipo(req, res) {
+    const id = Number(req.params.id);
+    const accion = req.body?.accion;
+    if (accion !== "MANTENER" && accion !== "USAR_DETECTADO") {
+        return res.status(400).json({ error: "Acción inválida." });
+    }
+    try {
+        const equipo = await prisma.equipo.findUnique({
+            where: { id_equipo: id },
+            select: {
+                id_equipo: true,
+                idSolicitante: true,
+                empresaId: true,
+                solicitanteDetectadoId: true,
+                solicitanteDetectadoEmail: true,
+            },
+        });
+        if (!equipo) {
+            return res.status(404).json({ error: "Equipo no encontrado" });
+        }
+        let idSolicitante = equipo.idSolicitante;
+        let empresaId = equipo.empresaId;
+        if (accion === "USAR_DETECTADO") {
+            if (!equipo.solicitanteDetectadoId) {
+                return res.status(400).json({
+                    error: "El agente no encontró un solicitante para asignar.",
+                });
+            }
+            const detectado = await prisma.solicitante.findUnique({
+                where: { id_solicitante: equipo.solicitanteDetectadoId },
+                select: {
+                    id_solicitante: true,
+                    empresaId: true,
+                    isActive: true,
+                    deletedAt: true,
+                    deactivatedAt: true,
+                },
+            });
+            if (!detectado || !detectado.isActive || detectado.deletedAt || detectado.deactivatedAt) {
+                return res.status(400).json({
+                    error: "El solicitante detectado ya no está activo.",
+                });
+            }
+            idSolicitante = detectado.id_solicitante;
+            empresaId = detectado.empresaId;
+        }
+        else if (!idSolicitante) {
+            return res.status(400).json({
+                error: "El equipo no tiene solicitante asignado: usa «Usar el detectado» o edita el equipo.",
+            });
+        }
+        const tecnico = req.user?.id
+            ? await prisma.tecnico.findUnique({
+                where: { id_tecnico: req.user.id },
+                select: { nombre: true },
+            })
+            : null;
+        const actualizado = await prisma.equipo.update({
+            where: { id_equipo: id },
+            data: {
+                idSolicitante,
+                empresaId,
+                requiereRevisionSolicitante: false,
+                motivoRevisionSolicitante: null,
+                solicitanteConfirmadoAt: new Date(),
+                solicitanteConfirmadoId: idSolicitante,
+                solicitanteConfirmadoEmail: equipo.solicitanteDetectadoEmail?.trim().toLowerCase() || null,
+                solicitanteConfirmadoPor: tecnico?.nombre ?? req.user?.email ?? null,
+            },
+            select: {
+                id_equipo: true,
+                idSolicitante: true,
+                empresaId: true,
+            },
+        });
+        clearCache();
+        return res.json({ ok: true, equipo: actualizado });
+    }
+    catch (err) {
+        console.error("confirmarSolicitanteEquipo error:", err);
+        return res.status(500).json({ error: "No fue posible confirmar el solicitante." });
+    }
+}
 /* ================== EQUIPOS POR EMPRESA (MODAL) ================== */
 // GET /api/empresas/:empresaId/equipos
 export async function getEquiposByEmpresa(req, res) {

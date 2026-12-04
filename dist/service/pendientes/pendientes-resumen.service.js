@@ -10,15 +10,18 @@
      - Visitas en PENDIENTE hace más de 24 h (por jornada)
      - Órdenes de taller sin salida
      - Suscripciones vencidas y por vencer
-     - Cotizaciones en BORRADOR de los últimos 30 días
+          - Cotizaciones en BORRADOR de los últimos 30 días
+     - Equipos cuyo agente lleva 30+ días sin reportar
+       (equipos-sin-conexion.service: sin bajas, vendidos ni empresas excluidas)
 
    Si no hay nada en ninguna sección, no se envía.
    ========================================================= */
 import { obtenerCotizacionesBorrador, obtenerOrdenesTallerPendientes, obtenerTicketsActivos, obtenerVisitasVencidas, } from "../../controllers/recordatorios.controller.js";
 import { vencimientosSuscripcionesCampana, } from "../suscripciones-contratos/suscripciones-vencimientos.service.js";
-import { hoyChile, normalizarListaCorreos, } from "../suscripciones-contratos/suscripciones-avisos.service.js";
+import { hoyChile, } from "../suscripciones-contratos/suscripciones-vencimientos.service.js";
 import { sendEmail, } from "../correos-masivos/masivos-email-sender.service.js";
 import { prisma, } from "../../lib/prisma.js";
+import { diasAvisoSinConexion, obtenerEquiposSinConexion, } from "../equipos/equipos-sin-conexion.service.js";
 import { evaluarCompletitudFichasEmpresas, } from "../empresas/empresa-ficha-completitud.service.js";
 const LOG = "[PENDIENTES RESUMEN]";
 const ZONA = "America/Santiago";
@@ -27,6 +30,19 @@ const ROL_RESUMEN = "ADMIN";
 /* =========================================================
    CONFIG
    ========================================================= */
+const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Normaliza una lista de correos: minúsculas, sin repetidos, solo válidos. */
+function normalizarListaCorreos(valor) {
+    return [
+        ...new Set(String(valor ??
+            "")
+            .split(/[,;\s]+/)
+            .map((correo) => correo
+            .trim()
+            .toLowerCase())
+            .filter((correo) => REGEX_CORREO.test(correo))),
+    ];
+}
 export function correosResumenPendientes() {
     return normalizarListaCorreos(process.env
         .PENDIENTES_RESUMEN_CORREOS);
@@ -42,6 +58,8 @@ const EMPRESAS_SIN_FICHA = new Set([
 ]);
 /** Faltantes que se listan por sección; el resto va como "y N más". */
 const MAX_FALTANTES_POR_SECCION = 6;
+/** Equipos sin conexión que se listan en el correo (el resto: dashboard de agentes). */
+const MAX_EQUIPOS_CORREO = 30;
 function escaparHtml(valor) {
     return String(valor ??
         "")
@@ -125,6 +143,20 @@ const TD = `style="${TD_BASE}"`;
 function td(extra) {
     return `style="${TD_BASE}${extra}"`;
 }
+/** «HP» + «HP Laptop 15» → «HP Laptop 15»; «HP» + «Sin modelo» → «HP». */
+function marcaModelo(marca, modelo) {
+    const m = (marca ?? "").trim();
+    const mo = (modelo ?? "").trim();
+    if (!mo ||
+        /^sin modelo$/i.test(mo)) {
+        return m;
+    }
+    if (m &&
+        mo.toLowerCase().startsWith(m.toLowerCase())) {
+        return mo;
+    }
+    return `${m} ${mo}`.trim();
+}
 function chip(texto, tono) {
     const estilos = tono === "rojo"
         ? `background:${COLOR.rojoFondo};color:${COLOR.rojo};`
@@ -146,7 +178,7 @@ function seccion(titulo, cantidad, cabeceras, filas, pie) {
 ${pie ? `<p style="margin:6px 0 0;font-size:12px;color:${COLOR.suave};">${escaparHtml(pie)}</p>` : ""}`;
 }
 export function construirCorreoPendientes(datos) {
-    const { tickets, visitas, taller, suscripciones, cotizaciones, fichas, } = datos;
+    const { tickets, visitas, taller, suscripciones, cotizaciones, fichas, equipos, } = datos;
     const nTickets = tickets.total;
     const urgentes = tickets.tickets.filter((t) => t.priority === "URGENT").length;
     const vencidas = suscripciones.filter((s) => s.dias < 0).length;
@@ -264,12 +296,52 @@ export function construirCorreoPendientes(datos) {
         ? Math.round(fichas.reduce((t, f) => t + f.completitud.porcentaje, 0) /
             fichas.length)
         : 100;
+    /* ---------- Equipos sin conexión del agente ---------- */
+    const diasEquipos = diasAvisoSinConexion();
+    const equiposCorreo = equipos.slice(0, MAX_EQUIPOS_CORREO);
+    /* Equipos por empresa (en el orden de la lista: empresa A-Z) */
+    const porEmpresa = new Map();
+    for (const e of equiposCorreo) {
+        const lista = porEmpresa.get(e.empresaNombre) ?? [];
+        lista.push(e);
+        porEmpresa.set(e.empresaNombre, lista);
+    }
+    /* Total por empresa (de la lista completa, aunque el correo muestre menos) */
+    const totalPorEmpresa = new Map();
+    for (const e of equipos) {
+        totalPorEmpresa.set(e.empresaNombre, (totalPorEmpresa.get(e.empresaNombre) ?? 0) + 1);
+    }
+    const filasEquipos = [...porEmpresa.entries()].flatMap(([empresaNombre, lista]) => [
+        `<tr>
+        <td colspan="5" style="padding:8px 8px 6px;background:${COLOR.cabecera};border-bottom:1px solid ${COLOR.linea};font-size:13px;font-weight:700;color:${COLOR.titulo};">${escaparHtml(empresaNombre)} <span style="color:${COLOR.suave};font-weight:400;">(${totalPorEmpresa.get(empresaNombre) ?? lista.length})</span></td>
+    </tr>`,
+        ...lista.map((e) => {
+            const nombre = e.hostname ??
+                e.serial ??
+                `Equipo #${e.id}`;
+            const detalle = [
+                marcaModelo(e.marca, e.modelo),
+                e.hostname && e.serial ? `S/N ${e.serial}` : null,
+                e.estado !== "ACTIVO" ? e.estado.replace(/_/g, " ").toLowerCase() : null,
+            ]
+                .filter(Boolean)
+                .join(" · ");
+            return `<tr>
+        <td ${TD}>${escaparHtml(nombre)}${detalle ? `<br><span style="color:${COLOR.suave};font-size:12px;">${escaparHtml(detalle)}</span>` : ""}</td>
+        <td ${TD}>${escaparHtml(e.usuarioActual ?? "—")}</td>
+        <td ${td("white-space:nowrap;")}>${escaparHtml(e.agenteVersion ?? "—")}</td>
+        <td ${td("white-space:nowrap;")}>${fechaCorta(e.lastSeenAt)}</td>
+        <td ${TD}>${e.dias >= 90 ? chip(textoDias(e.dias), "rojo") : chip(textoDias(e.dias), "ambar")}</td>
+    </tr>`;
+        }),
+    ]);
+    const empresasEquipos = new Set(equipos.map((e) => e.empresaNombre)).size;
     /* ---------- Resumen superior ---------- */
     const fechaDia = fechaLarga(datos.hoy);
     /* "miércoles, 11 de noviembre…" -> "Miércoles, 11 de noviembre…" */
     const fechaTitulo = fechaDia.charAt(0).toUpperCase() +
         fechaDia.slice(1);
-    const tarjeta = (numero, etiqueta, detalle) => `<td style="padding:10px 12px;border:1px solid ${COLOR.linea};border-radius:8px;width:16%;">
+    const tarjeta = (numero, etiqueta, detalle) => `<td style="padding:10px 12px;border:1px solid ${COLOR.linea};border-radius:8px;width:14%;">
         <div style="font-size:22px;font-weight:700;color:${COLOR.titulo};">${numero}</div>
         <div style="font-size:12px;color:${COLOR.texto};">${escaparHtml(etiqueta)}</div>
         <div style="font-size:11px;color:${COLOR.suave};">${escaparHtml(detalle)}</div>
@@ -287,6 +359,7 @@ export function construirCorreoPendientes(datos) {
     ${tarjeta(suscripciones.length, "Suscripciones", vencidas > 0 ? (vencidas === 1 ? "1 vencida" : `${vencidas} vencidas`) : "Por vencer en 30 días")}
     ${tarjeta(nCotizaciones, "Cotizaciones", "En borrador, últimos 30 días")}
     ${tarjeta(fichas.length, "Fichas incompletas", fichas.length > 0 ? `Promedio ${promedioFichas}%` : "Todas completas")}
+    ${tarjeta(equipos.length, "Sin agente", `${diasEquipos}+ días${equipos.length > 0 ? ` · ${empresasEquipos} empresa(s)` : ""}`)}
     </tr>
 </table>
 
@@ -306,6 +379,11 @@ ${seccion("Cotizaciones en borrador (últimos 30 días)", nCotizaciones, ["#", "
 
 ${seccion("Fichas de empresa incompletas", fichas.length, ["Empresa", "Completitud", "Lo que falta"], filasFichas)}
 
+
+${seccion(`Equipos con el agente sin reportar (${diasEquipos} días o más)`, equipos.length, ["Equipo", "Usuario", "Versión", "Último reporte", "Sin reportar"], filasEquipos, equipos.length > equiposCorreo.length
+        ? `Se muestran ${equiposCorreo.length} de ${equipos.length}. El resto está en el dashboard de agentes (filtro «Sin conexión»).`
+        : "Sin dados de baja, vendidos, equipos en stock ni empresas excluidas.")}
+
 <p style="margin:28px 0 0;font-size:11px;color:${COLOR.suave};">Correo automático del CRM RIDS. Mismos datos que la campana de recordatorios.</p>
 </div>`.trim();
     const partes = [
@@ -315,6 +393,7 @@ ${seccion("Fichas de empresa incompletas", fichas.length, ["Empresa", "Completit
         suscripciones.length > 0 ? `${suscripciones.length} suscripciones` : null,
         nCotizaciones > 0 ? `${nCotizaciones} cotizaciones` : null,
         fichas.length > 0 ? `${fichas.length} fichas incompletas` : null,
+        equipos.length > 0 ? `${equipos.length} equipos sin conexión de agente` : null,
     ].filter(Boolean);
     return {
         asunto: `Pendientes CRM del ${fechaCorta(new Date())}: ${partes.join(" · ")}`,
@@ -358,7 +437,7 @@ async function obtenerFichasIncompletas() {
         a.empresaNombre.localeCompare(b.empresaNombre, "es"));
 }
 export async function obtenerDatosResumenPendientes() {
-    const [tickets, visitas, taller, suscripciones, cotizaciones, fichas,] = await Promise.all([
+    const [tickets, visitas, taller, suscripciones, cotizaciones, fichas, equipos,] = await Promise.all([
         obtenerTicketsActivos(ROL_RESUMEN),
         /* ADMIN ve todas: el técnico no se usa */
         obtenerVisitasVencidas(ROL_RESUMEN, 0),
@@ -366,6 +445,7 @@ export async function obtenerDatosResumenPendientes() {
         vencimientosSuscripcionesCampana(),
         obtenerCotizacionesBorrador(ROL_RESUMEN),
         obtenerFichasIncompletas(),
+        obtenerEquiposSinConexion(),
     ]);
     return {
         hoy: hoyChile(),
@@ -375,6 +455,7 @@ export async function obtenerDatosResumenPendientes() {
         suscripciones,
         cotizaciones,
         fichas,
+        equipos,
     };
 }
 export async function procesarResumenPendientes(opciones) {
@@ -387,6 +468,7 @@ export async function procesarResumenPendientes(opciones) {
         suscripciones: datos.suscripciones.length,
         cotizaciones: datos.cotizaciones.total,
         fichas: datos.fichas.length,
+        equipos: datos.equipos.length,
     };
     const base = {
         hoy: datos.hoy,
@@ -398,7 +480,8 @@ export async function procesarResumenPendientes(opciones) {
         conteos.taller +
         conteos.suscripciones +
         conteos.cotizaciones +
-        conteos.fichas;
+        conteos.fichas +
+        conteos.equipos;
     if (total ===
         0) {
         return {

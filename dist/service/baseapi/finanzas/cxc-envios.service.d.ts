@@ -78,4 +78,41 @@ export declare function enviarDocumentoCxc(params: {
     emails: string[];
     usuario: string;
 }): Promise<ResultadoEnvioCxc>;
+export declare const MAX_DOCUMENTOS_MASIVO = 50;
+export type ResultadoEnvioMasivoCxc = {
+    tipo: TipoEnvioCxc;
+    modo: ModoEnvioCxc["modo"];
+    documentos: number;
+    /** Correos que salieron bien. */
+    enviados: number;
+    errores: number;
+    /** documento = "33-123" (reenvío) o null (recordatorio consolidado: un correo con todas). */
+    resultados: Array<{
+        documento: string | null;
+        email: string;
+        ok: boolean;
+        registrado: boolean;
+        error: string | null;
+    }>;
+    /** Facturas que no se enviaron (DTE no válido, sin datos, etc.). */
+    omitidos: Array<{
+        documento: string;
+        motivo: string;
+    }>;
+    /** Documentos cuyo PDF no se adjuntó al consolidado (tope o error). */
+    sinAdjunto: string[];
+};
+export type ContactosEnvioCxc = Omit<OpcionesEnvioCxc, "historial">;
+/** Contactos del cliente para un envío masivo (no depende de una factura). */
+export declare function obtenerContactosEnvioCxc(params: {
+    tipo: TipoEnvioCxc;
+    rutContraparte: string;
+}): Promise<ContactosEnvioCxc>;
+export declare function enviarDocumentosCxcMasivo(params: {
+    tipo: TipoEnvioCxc;
+    empresaKey: EmpresaKey;
+    documentos: DocumentoEnvioCxc[];
+    emails: string[];
+    usuario: string;
+}): Promise<ResultadoEnvioMasivoCxc>;
 //# sourceMappingURL=cxc-envios.service.d.ts.map

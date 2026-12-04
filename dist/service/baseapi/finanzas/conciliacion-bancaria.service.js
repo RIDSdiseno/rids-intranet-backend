@@ -7,7 +7,7 @@
 //   2. listarMovimientos: a cada movimiento PENDIENTE le calcula una propuesta contra las facturas del núcleo:
 //        PERFECTO   folio en la referencia + monto exacto, o RUT + monto exacto con una sola factura posible
 //        COMBINADO  varias facturas del mismo cliente que suman exacto el monto
-//        YA_PAGADA  la factura ya está pagada en el CRM (Duemint o a mano): solo se vincula, sin abono
+//        //        YA_PAGADA  la factura ya está pagada en el CRM: solo se vincula, sin abono
 //        SUGERIDO   el cliente tiene facturas abiertas pero no calza exacto (abono parcial o por antigüedad)
 //        SIN_MATCH  nada que proponer
 //      Para el RUT se usan el del pagador, los RUT escritos en la referencia y los clientes por los que ese

@@ -1,6 +1,6 @@
 // src/routes/equipos.routes.ts
 import { Router, } from "express";
-import { listEquipos, createEquipo, getEquipoById, updateEquipo, deleteEquipo, reassignEquipos, getEquipoHistorial, recalcularAnioPcEquipos } from "../controllers/equipos.controller.js";
+import { listEquipos, createEquipo, getEquipoById, updateEquipo, deleteEquipo, reassignEquipos, getEquipoHistorial, recalcularAnioPcEquipos, confirmarSolicitanteEquipo, } from "../controllers/equipos.controller.js";
 import { auth, soloLecturaCliente } from "../middlewares/auth.js";
 import { onlyRole } from "../middlewares/roles.js";
 import { getHostnameSugerido } from "../controllers/equipo-hostname.controller.js";
@@ -33,6 +33,8 @@ equiposRouter.post("/recalcular-anio-pc", recalcularAnioPcEquipos);
 equiposRouter.get("/:id/historial", getEquipoHistorial);
 // Hostname sugerido (solo internos, solo lectura)
 equiposRouter.get("/:id/hostname-sugerido", requireNumericId, onlyRole("ADMIN", "ADMINISTRACION", "TECNICO", "VENTAS"), asyncHandler(getHostnameSugerido));
+// Confirmar la revisión del solicitante detectado por el agente (solo internos)
+equiposRouter.post("/:id/confirmar-solicitante", requireNumericId, onlyRole("ADMIN", "ADMINISTRACION", "TECNICO"), asyncHandler(confirmarSolicitanteEquipo));
 // Leer uno
 equiposRouter.get("/:id", requireNumericId, asyncHandler(getEquipoById));
 // Actualizar (parcial o total)

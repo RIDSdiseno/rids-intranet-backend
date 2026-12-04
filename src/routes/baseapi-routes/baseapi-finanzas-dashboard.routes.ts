@@ -17,6 +17,8 @@ import {
     getOpcionesEnvioCxc,
     postEnviarFacturaCxc,
     postEnviarRecordatorioCxc,
+    getContactosEnvioCxc,
+    postEnviarMasivoCxc,
 } from "../../controllers/baseapi/baseapi-finanzas-cxc-envios.controller.js";
 
 import {
@@ -149,6 +151,34 @@ router.post(
     ),
 
     postEnviarRecordatorioCxc
+);
+
+/* Envío masivo: varias facturas de un mismo cliente */
+
+router.get(
+    "/cxc/envios/contactos",
+
+    auth(),
+
+    onlyRole(
+        "ADMINISTRACION",
+        "VENTAS"
+    ),
+
+    getContactosEnvioCxc
+);
+
+router.post(
+    "/cxc/envios/masivo",
+
+    auth(),
+
+    onlyRole(
+        "ADMINISTRACION",
+        "VENTAS"
+    ),
+
+    postEnviarMasivoCxc
 );
 
 /* Fase 3a: Clientes unificado */

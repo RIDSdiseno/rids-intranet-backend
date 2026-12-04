@@ -243,16 +243,28 @@ export async function obtenerAplicacionesNotasCredito(params) {
                 continue;
             }
             notasCreditoAnuladas.add(getDocumentoRutKey(folioRef, rutContraparte));
-            console.log("[COBRANZA NC] ↩️ Nota de Crédito anulada por Nota de Débito", {
-                empresa,
-                folioNd,
-                folioNc: folioRef,
-                rutContraparte,
-                codigoRef: "1",
-                razonRef: referencia
-                    .razonRef ??
-                    null,
-            });
+            /*
+            console.log(
+                "[COBRANZA NC] ↩️ Nota de Crédito anulada por Nota de Débito",
+                {
+                    empresa,
+
+                    folioNd,
+
+                    folioNc:
+                        folioRef,
+
+                    rutContraparte,
+
+                    codigoRef:
+                        "1",
+
+                    razonRef:
+                        referencia
+                            .razonRef ??
+                        null,
+                }
+            ); */
         }
         /*
  * La ND solamente se considera "solo reversa"
@@ -261,12 +273,20 @@ export async function obtenerAplicacionesNotasCredito(params) {
  */
         if (esSoloReversaNc) {
             notasDebitoSoloReversa.add(getDocumentoRutKey(folioNd, rutContraparte));
-            console.log("[COBRANZA NC] ↩️ Nota de Débito identificada como reversa exclusiva de NC", {
-                empresa,
-                folioNd,
-                rutContraparte,
-                referencias: referenciasReversaNc.length,
-            });
+            /*
+            console.log(
+                "[COBRANZA NC] ↩️ Nota de Débito identificada como reversa exclusiva de NC",
+                {
+                    empresa,
+
+                    folioNd,
+
+                    rutContraparte,
+
+                    referencias:
+                        referenciasReversaNc.length,
+                }
+            ); */
         }
     }
     for (const notaRcv of notasCreditoRcv) {
@@ -284,11 +304,17 @@ export async function obtenerAplicacionesNotasCredito(params) {
  * ningún efecto sobre la factura original.
  */
         if (notasCreditoAnuladas.has(getDocumentoRutKey(folioNc, rutContraparte))) {
-            console.log("[COBRANZA NC] ⏭ Nota de Crédito omitida porque fue anulada por Nota de Débito", {
-                empresa,
-                folioNc,
-                rutContraparte,
-            });
+            /*
+            console.log(
+                "[COBRANZA NC] ⏭ Nota de Crédito omitida porque fue anulada por Nota de Débito",
+                {
+                    empresa,
+
+                    folioNc,
+
+                    rutContraparte,
+                }
+            ); */
             continue;
         }
         /*
@@ -457,11 +483,20 @@ export async function obtenerAplicacionesNotasCredito(params) {
             });
         }
     }
-    console.log(`[COBRANZA NC] ${empresa.toUpperCase()} aplicaciones de NC resueltas`, {
-        facturasAfectadas: aplicaciones.size,
-        notasCreditoAnuladas: notasCreditoAnuladas.size,
-        notasDebitoSoloReversa: notasDebitoSoloReversa.size,
-    });
+    /*
+    console.log(
+        `[COBRANZA NC] ${empresa.toUpperCase()} aplicaciones de NC resueltas`,
+        {
+            facturasAfectadas:
+                aplicaciones.size,
+
+            notasCreditoAnuladas:
+                notasCreditoAnuladas.size,
+
+            notasDebitoSoloReversa:
+                notasDebitoSoloReversa.size,
+        }
+    ); */
     return {
         aplicaciones,
         notasDebitoSoloReversa,

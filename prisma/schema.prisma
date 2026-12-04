@@ -682,6 +682,10 @@ model Equipo {
   requiereRevisionSolicitante Boolean                 @default(false)
   solicitanteDetectadoEmail   String?
   solicitanteDetectadoId      Int?
+  solicitanteConfirmadoAt     DateTime?
+  solicitanteConfirmadoId     Int?
+  solicitanteConfirmadoEmail  String?
+  solicitanteConfirmadoPor    String?
   usuarioActual               String?
   observaciones               String?
   mantGeneralConfigPath       String?
@@ -2776,6 +2780,47 @@ model PlantillaCorreo {
   @@index([uso])
 }
 
+// Correos masivos programados (una sola vez). Destinatarios resueltos al enviar.
+enum EstadoCorreoProgramado {
+  PROGRAMADO
+  ENVIANDO
+  ENVIADO
+  CANCELADO
+  ERROR
+}
+
+model CorreoMasivoProgramado {
+  id                   Int                    @id @default(autoincrement())
+  asunto               String
+  bodyHtml             String?
+  plantillaId          Int?
+  adjuntos             Json?
+  editor               Json?
+  empresaIds           Int[]                  @default([])
+  excluidosIds         Int[]                  @default([])
+  solicitanteIds       Int[]                  @default([])
+  tecnicoIds           Int[]                  @default([])
+  programadoPara       DateTime
+  estado               EstadoCorreoProgramado @default(PROGRAMADO)
+  creadoPorId          Int?
+  creadoPorNombre      String?
+  actualizadoPorId     Int?
+  actualizadoPorNombre String?
+  jobId                String?
+  destinatariosTotal   Int?
+  enviados             Int?
+  fallidos             Int?
+  error                String?
+  iniciadoAt           DateTime?
+  finalizadoAt         DateTime?
+  canceladoAt          DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  @@index([estado, programadoPara])
+  @@index([createdAt])
+}
+
 model EmpresaFavoritaTecnico {
   id        Int      @id @default(autoincrement())
   tecnicoId Int
@@ -2885,6 +2930,16 @@ model LicitacionHitoAviso {
   @@unique([hitoId, fechaObjetivo, umbral])
   @@index([hitoId])
   @@index([createdAt])
+}
+
+// Último día (Chile) en que corrió cada cron diario de avisos.
+// Evita que un redeploy después de la hora vuelva a enviar avisos.
+model CronEjecucionDiaria {
+  /// mercado-publico-avisos | funnel-avisos
+  nombre      String   @id
+  /// YYYY-MM-DD en hora de Chile
+  dia         String
+  ejecutadoAt DateTime @default(now())
 }
 
 model LeypdElemento {
