@@ -1,7 +1,7 @@
 // src/service/baseapi/finanzas/cxc-documentos.service.ts
 
 /* =========================================================
-   CUENTAS POR COBRAR (estilo Duemint) — SOLO LECTURA
+   CUENTAS POR COBRAR — SOLO LECTURA
 
    Fuente única para el Resumen de Finanzas:
    - Documentos: todos los caches RCV de ventas (SiiApiCache),
@@ -250,7 +250,7 @@ function claveDocumento(tipoDoc: string, folio: string, rut: string): string {
 }
 
 /* =========================================================
-   PLAZO POR DEFECTO DE CADA EMPRESA (decisión 18-11-2026, igual que Duemint)
+   PLAZO POR DEFECTO DE CADA EMPRESA (decisión 18-11-2026)
 
    - RIDS: 30 días desde la emisión. Solo cuando el documento no
      tiene ningún vencimiento (SIN_FECHA).

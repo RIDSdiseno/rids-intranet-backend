@@ -88,9 +88,81 @@ export function calcularParteSolicitante(nombre: string): string | null {
     return `${primera.charAt(0)}${apellido}`;
 }
 
+/*
+ * Formato de area (solo empresas de los grupos indicados, p. ej. Clinicas).
+ * Ahi muchos solicitantes son areas o maquinas («Ecografo 1 - Piso 1»): con
+ * INICIAL+APELLIDO darian EPISO, RPISO... repetidos y sin sentido.
+ */
+
+/** Grupos de empresas con formato de area (nombres normalizados). */
+const GRUPOS_FORMATO_AREA = new Set(
+    (process.env.HOSTNAME_GRUPOS_AREA ?? "CLINICAS")
+        .split(",")
+        .map((g) => normalizarTexto(g))
+        .filter(Boolean)
+);
+
+export function grupoUsaFormatoArea(nombreGrupo: string | null | undefined): boolean {
+    return Boolean(nombreGrupo) && GRUPOS_FORMATO_AREA.has(normalizarTexto(nombreGrupo ?? ""));
+}
+
+/* Palabras que indican que el solicitante es un area y no una persona */
+const PALABRAS_AREA = new Set([
+    "PISO", "BOX", "SALA", "AREA", "RECEPCION", "ADMISION", "PABELLON", "URGENCIA", "URGENCIAS",
+    "CAJA", "CALL", "CENTER", "SERVER", "SERVIDOR", "DATOS",
+    "ECOGRAFO", "ECOGRAFIA", "RAYOS", "RX", "SCANNER", "ESCANER", "MAMOGRAFIA",
+    "RESONANCIA", "IMAGENOLOGIA", "ENDOSCOPIA", "LABORATORIO", "ENFERMERIA", "FARMACIA",
+    "ESTACION", "CONSULTA", "CONSULTORIO", "PROCEDIMIENTO", "PROCEDIMIENTOS", "TOMA",
+    "MUESTRAS", "ESTERILIZACION", "VACUNATORIO", "KINESIOLOGIA", "DENTAL", "SECRETARIA",
+    "BODEGA", "OFICINA", "TOTEM", "ARCHIVO",
+]);
+
+/** El nombre parece un area: tiene numeros o una palabra de area. */
+export function esSolicitanteArea(nombre: string): boolean {
+    return normalizarTexto(nombre)
+        .split(" ")
+        .filter(Boolean)
+        .some((p) => /[0-9]/.test(p) || PALABRAS_AREA.has(p));
+}
+
+/* «N°», «Nro»: no aportan al nombre del area (Caja N°1 -> CAJA1) */
+const IGNORADAS_AREA = new Set(["N", "NO", "NRO", "NUM", "NUMERO"]);
+
+/**
+ * Primera palabra: hasta 4 letras + sus numeros; resto: inicial + numeros
+ * (si la palabra parte con numero, solo el numero: 2DO -> 2).
+ * Una sola palabra: completa (Recepcion -> RECEPCION).
+ *   Ecografo 1 - Piso 1 -> ECOG1P1 | Rayos1 - Piso 1 -> RAYO1P1
+ *   Caja N°2 - Piso 1 -> CAJA2P1 | Box 101 -> BOX101 | Call Center 2 -> CALLC2
+ */
+export function calcularParteArea(nombre: string): string | null {
+    const palabras = normalizarTexto(nombre)
+        .split(" ")
+        .filter((p) => p && !PARTICULAS_NOMBRE.has(p) && !IGNORADAS_AREA.has(p));
+
+    if (palabras.length === 0) return null;
+    if (palabras.length === 1) return palabras[0] ?? null;
+
+    const parte = palabras
+        .map((p, i) => {
+            const letras = p.replace(/[0-9]/g, "");
+            const numeros = p.replace(/[^0-9]/g, "");
+
+            if (i === 0) return `${letras.slice(0, 4)}${numeros}`;
+
+            return /^[0-9]/.test(p) ? numeros : `${letras.charAt(0)}${numeros}`;
+        })
+        .join("");
+
+    return parte || null;
+}
+
+/* Nombres de relleno, normalizados: «[SIN SOLICITANTE]», «S/A», «Sin asignar» */
+const SOLICITANTES_RELLENO = new Set(["SIN SOLICITANTE", "S A", "SIN ASIGNAR"]);
+
 /** Solicitante de relleno «[SIN SOLICITANTE]»: se trata como equipo sin solicitante. */
 export function esSolicitanteDeRelleno(nombre: string): boolean {
-    return nombre.trim().toUpperCase() === "[SIN SOLICITANTE]";
+    return SOLICITANTES_RELLENO.has(normalizarTexto(nombre));
 }
 
 /** Equipo Mac (marca Apple, agente Mac o macOS): no recibe hostname sugerido. */
@@ -144,6 +216,7 @@ export function sugerirHostname(params: {
     nombreEmpresa: string | null;
     nombreSolicitante: string | null;
     ocupados: Set<string>;
+    formatoArea?: boolean;
 }): {
     sugerido: string | null;
     motivo: string | null;
@@ -186,10 +259,17 @@ export function sugerirHostname(params: {
     const base = `${prefijo}-${sigla}-`;
     const actual = (params.hostnameActual ?? "").trim().toUpperCase();
 
-    const parteSolicitante =
+    const nombreSol =
         params.nombreSolicitante && !esSolicitanteDeRelleno(params.nombreSolicitante)
-            ? calcularParteSolicitante(params.nombreSolicitante)
+            ? params.nombreSolicitante
             : null;
+
+    /* Grupos con formato de area: solo si el nombre parece area; personas siguen igual */
+    const parteSolicitante = !nombreSol
+        ? null
+        : params.formatoArea && esSolicitanteArea(nombreSol)
+            ? calcularParteArea(nombreSol)
+            : calcularParteSolicitante(nombreSol);
 
     // Sin solicitante: correlativo 01..99 dentro de la empresa
     if (!parteSolicitante) {
@@ -302,10 +382,14 @@ export async function calcularHostnamesEmpresas(
 
     const empresas = await prisma.empresa.findMany({
         where: { id_empresa: { in: ids } },
-        select: { id_empresa: true, nombre: true },
+        select: { id_empresa: true, nombre: true, grupo: { select: { nombre: true } } },
     });
 
     const nombreEmpresa = new Map(empresas.map((e) => [e.id_empresa, e.nombre]));
+
+    const formatoAreaEmpresa = new Map(
+        empresas.map((e) => [e.id_empresa, grupoUsaFormatoArea(e.grupo?.nombre)])
+    );
 
     /* Hostnames repetidos en todo el CRM (informativo) */
     const filasRepetidos = await prisma.$queryRaw<Array<{ h: string; n: number }>>`
@@ -380,6 +464,7 @@ export async function calcularHostnamesEmpresas(
                 nombreEmpresa: nombreEmpresa.get(empresaId) ?? null,
                 nombreSolicitante: e.solicitante?.nombre ?? null,
                 ocupados,
+                formatoArea: formatoAreaEmpresa.get(empresaId) ?? false,
             });
         };
 
@@ -454,7 +539,7 @@ export async function obtenerHostnameSugerido(
             marca: true,
             agenteVersion: true,
             empresaId: true,
-            empresa: { select: { nombre: true } },
+            empresa: { select: { nombre: true, grupo: { select: { nombre: true } } } },
             solicitante: { select: { nombre: true, empresaId: true } },
             detalle: { select: { so: true } },
         },
@@ -493,14 +578,16 @@ export async function obtenerHostnameSugerido(
     }
 
     let nombreEmpresa = equipo.empresa?.nombre ?? null;
+    let formatoArea = grupoUsaFormatoArea(equipo.empresa?.grupo?.nombre);
 
     if (!nombreEmpresa && empresaId) {
         const empresa = await prisma.empresa.findUnique({
             where: { id_empresa: empresaId },
-            select: { nombre: true },
+            select: { nombre: true, grupo: { select: { nombre: true } } },
         });
 
         nombreEmpresa = empresa?.nombre ?? null;
+        formatoArea = grupoUsaFormatoArea(empresa?.grupo?.nombre);
     }
 
     const ocupados = new Set<string>();
@@ -529,6 +616,7 @@ export async function obtenerHostnameSugerido(
         hostnameActual: equipo.hostname,
         nombreEmpresa,
         nombreSolicitante: equipo.solicitante?.nombre ?? null,
+        formatoArea,
         esMac: esEquipoMac({
             marca: equipo.marca,
             agenteVersion: equipo.agenteVersion,

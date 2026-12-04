@@ -18,19 +18,19 @@ import {
     uploadDocumentoProteccionDatosController,
     getEventosConsentimiento,
     getResumenEmpresasProteccionDatos
-} from "../controllers/controllers-proteccion-datos/proteccion-datos.controller.js";
+} from "../../controllers/controllers-proteccion-datos/proteccion-datos.controller.js";
 
 import {
     uploadDocumentoProteccionDatos,
-} from "../middlewares/proteccion-datos-documentos.middleware.js";
+} from "../../middlewares/proteccion-datos-documentos.middleware.js";
 
 import {
     auth,
-} from "../middlewares/auth.js";
+} from "../../middlewares/auth.js";
 
 import {
     onlyRole,
-} from "../middlewares/roles.js";
+} from "../../middlewares/roles.js";
 
 const router =
     Router();

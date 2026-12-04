@@ -9,6 +9,17 @@ export declare function calcularSiglaEmpresa(nombre: string): string;
  *   4+ palabras:  Juan Carlos Perez Soto -> JPEREZ (penultima)
  */
 export declare function calcularParteSolicitante(nombre: string): string | null;
+export declare function grupoUsaFormatoArea(nombreGrupo: string | null | undefined): boolean;
+/** El nombre parece un area: tiene numeros o una palabra de area. */
+export declare function esSolicitanteArea(nombre: string): boolean;
+/**
+ * Primera palabra: hasta 4 letras + sus numeros; resto: inicial + numeros
+ * (si la palabra parte con numero, solo el numero: 2DO -> 2).
+ * Una sola palabra: completa (Recepcion -> RECEPCION).
+ *   Ecografo 1 - Piso 1 -> ECOG1P1 | Rayos1 - Piso 1 -> RAYO1P1
+ *   Caja N°2 - Piso 1 -> CAJA2P1 | Box 101 -> BOX101 | Call Center 2 -> CALLC2
+ */
+export declare function calcularParteArea(nombre: string): string | null;
 /** Solicitante de relleno «[SIN SOLICITANTE]»: se trata como equipo sin solicitante. */
 export declare function esSolicitanteDeRelleno(nombre: string): boolean;
 /** Equipo Mac (marca Apple, agente Mac o macOS): no recibe hostname sugerido. */
@@ -45,6 +56,7 @@ export declare function sugerirHostname(params: {
     nombreEmpresa: string | null;
     nombreSolicitante: string | null;
     ocupados: Set<string>;
+    formatoArea?: boolean;
 }): {
     sugerido: string | null;
     motivo: string | null;

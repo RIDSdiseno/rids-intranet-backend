@@ -3,7 +3,7 @@
 /* =========================================================
    «PAGO RECIBIDO» AL CLIENTE
 
-   Equivalente al «Pago Recibido» de Duemint: cuando una factura queda
+   Cuando una factura queda
    PAGADA (registrar pago, abono que completa el saldo o conciliación de
    la cartola), se avisa a los contactos marcados para Cobranza del cliente.
 

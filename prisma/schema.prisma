@@ -934,9 +934,9 @@ model EquipoMantencion {
   marca            String?
   modelo           String?
   agenteVersion    String?
-  metricas         Json?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
+  metricas         Json?
   equipo           Equipo?      @relation(fields: [equipoId], references: [id_equipo], onDelete: SetNull)
   empresa          Empresa?     @relation(fields: [empresaId], references: [id_empresa], onDelete: SetNull)
   solicitante      Solicitante? @relation(fields: [solicitanteId], references: [id_solicitante], onDelete: SetNull)

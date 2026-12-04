@@ -209,6 +209,16 @@ export function cleanString(
     );
 }
 
+/*
+ * Outlook guarda el nombre del archivo de datos como <correo>.ost / .pst / .nst.
+ * Esas extensiones no son dominios reales: se quitan del final del correo.
+ */
+function quitarExtensionDatosOutlook(
+    email: string
+): string {
+    return email.replace(/\.(ost|pst|nst)$/i, "");
+}
+
 function normalizeEmailFromUnknown(
     value: unknown
 ): string | null {
@@ -220,9 +230,11 @@ function normalizeEmailFromUnknown(
     }
 
     const normalized =
-        raw
-            .trim()
-            .toLowerCase();
+        quitarExtensionDatosOutlook(
+            raw
+                .trim()
+                .toLowerCase()
+        );
 
     /*
      * Primero comprobamos si el valor completo
@@ -264,7 +276,7 @@ function normalizeEmailFromUnknown(
         return null;
     }
 
-    return (
+    return quitarExtensionDatosOutlook(
         match[0]
             .trim()
             .toLowerCase()

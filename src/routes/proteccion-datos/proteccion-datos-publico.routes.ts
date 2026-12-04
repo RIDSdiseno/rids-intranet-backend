@@ -7,7 +7,7 @@ import {
     getDocumentoLeypdPublico,
     postResponderConsentimientoPublico,
     postRevocarConsentimientoPublico,
-} from "../controllers/controllers-proteccion-datos/proteccion-datos-publico.controller.js";
+} from "../../controllers/controllers-proteccion-datos/proteccion-datos-publico.controller.js";
 
 const router =
     Router();

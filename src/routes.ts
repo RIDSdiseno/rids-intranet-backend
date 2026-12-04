@@ -130,8 +130,9 @@ import mobileTallerRoutes from "./routes/internal-routes/mobile-taller.routes.js
 import mobileBitacoraRoutes from "./routes/internal-routes/mobile-bitacora.routes.js";
 
 /* ===================== PROTECCIÓN DE DATOS ===================== */
-import proteccionDatosPublicoRouter from "./routes/proteccion-datos-publico.routes.js";
-import proteccionDatosRouter from "./routes/proteccion-datos.routes.js";
+import proteccionDatosPublicoRouter from "../src/routes/proteccion-datos/proteccion-datos-publico.routes.js";
+import proteccionDatosRouter from "../src/routes/proteccion-datos/proteccion-datos.routes.js";
+import proteccionDatosClienteRouter from "../src/routes/proteccion-datos/proteccion-datos-cliente.routes.js";
 
 import leypdRouter from "./routes/routes-leypd/leypd.routes.js";
 import leypdPublicoRouter from "./routes/routes-leypd/leypd-publico.routes.js";
@@ -350,6 +351,9 @@ api.use("/internal/mobile/taller", syncAccess, mobileTallerRoutes);
 api.use("/internal/mobile/bitacora", syncAccess, mobileBitacoraRoutes);
 
 /* ===================== PROTECCIÓN DE DATOS ===================== */
+
+/* Portal cliente (solo CLIENTE): antes de "/proteccion-datos", que exige rol interno a todo lo que cuelga de él */
+api.use("/proteccion-datos/cliente", proteccionDatosClienteRouter);
 
 api.use("/proteccion-datos", proteccionDatosRouter,);
 
