@@ -22,6 +22,7 @@ import { iniciarCobranzaScheduler, } from "./service/baseapi/cobranza/cobranza-s
 import { startFunnelAvisosCron } from "./jobs/funnel-avisos.cron.js";
 import { startMercadoPublicoAvisosCron } from "./jobs/mercado-publico-avisos.cron.js";
 import { startCorreosProgramadosCron } from "./jobs/correos-masivos-programados.cron.js";
+import { iniciarTicketIA } from "./service/ia/ticket-ia.service.js";
 
 import { prismaBase } from "./lib/prisma.js";
 
@@ -108,6 +109,7 @@ server.listen(PORT, () => {
 
   iniciarSchedulerFacturasAutomaticas();
   iniciarCobranzaScheduler();
+  iniciarTicketIA();
   // 🆕 Iniciar job de emails
   if (process.env.EMAIL_USER && process.env.EMAIL_PASSWORD) {
     startEmailReaderJob();

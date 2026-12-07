@@ -30,6 +30,7 @@ import {
     previewTicketEmailTemplate,
 } from "../../controllers/tickets-rids/reply-templates/ticket-email-template.controller.js";
 import multer from "multer";
+import { postEsTicketIA, postRedactarTicketIA, postResumenTicketIA } from "../../controllers/tickets-rids/ticket-ia.controller.js";
 import {
     getTecnicoSignature,
     updateTecnicoSignatureData,
@@ -183,6 +184,11 @@ ticketeraRouter.post(
     handleTicketAttachmentsUpload,
     replyTicketAsAgent
 );
+
+// IA — solo internos
+ticketeraRouter.post("/:id/ia/resumen", auth(), onlyRole(...ROLES_INTERNOS), postResumenTicketIA);
+ticketeraRouter.post("/:id/ia/es-ticket", auth(), onlyRole(...ROLES_INTERNOS), postEsTicketIA);
+ticketeraRouter.post("/:id/ia/redactar", auth(), onlyRole(...ROLES_INTERNOS), postRedactarTicketIA);
 
 // Eliminar — solo ADMIN
 ticketeraRouter.delete(

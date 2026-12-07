@@ -1069,6 +1069,7 @@ export async function listTickets(req: Request, res: Response) {
             pageSize = "30",
             from,
             to,
+            iaNoTicket,
         } = req.query;
 
         const user = (req as any).user;
@@ -1116,6 +1117,10 @@ export async function listTickets(req: Request, res: Response) {
 
             if (assigneeId) {
                 whereActual.assigneeId = Number(assigneeId);
+            }
+
+            if (String(iaNoTicket ?? "") === "1") {
+                whereActual.aiNoTicket = true;
             }
 
             if (
@@ -1278,7 +1283,19 @@ export async function listTickets(req: Request, res: Response) {
                     : lastMsg.direction ?? null;
             }
 
-            return { ...ticket, messages, lastMessageDirection, sla };
+            /* CLIENTE: sin campos de IA (igual que en getTicketById) */
+            const camposIa = isCliente
+                ? {
+                    aiSummary: null,
+                    aiSummaryAt: null,
+                    aiSummaryDetalle: null,
+                    aiNoTicket: null,
+                    aiNoTicketTipo: null,
+                    aiNoTicketMotivo: null,
+                }
+                : {};
+
+            return { ...ticket, ...camposIa, messages, lastMessageDirection, sla };
         });
 
         return res.json({
@@ -1368,6 +1385,12 @@ export async function getTicketById(req: Request, res: Response) {
             ticketFinal = {
                 ...ticket,
                 messages: ticket.messages.filter((m) => !m.isInternal),
+                aiSummary: null,
+                aiSummaryAt: null,
+                aiSummaryDetalle: null,
+                aiNoTicket: null,
+                aiNoTicketTipo: null,
+                aiNoTicketMotivo: null,
             };
         }
 

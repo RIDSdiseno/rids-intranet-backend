@@ -682,10 +682,6 @@ model Equipo {
   requiereRevisionSolicitante Boolean                 @default(false)
   solicitanteDetectadoEmail   String?
   solicitanteDetectadoId      Int?
-  solicitanteConfirmadoAt     DateTime?
-  solicitanteConfirmadoId     Int?
-  solicitanteConfirmadoEmail  String?
-  solicitanteConfirmadoPor    String?
   usuarioActual               String?
   observaciones               String?
   mantGeneralConfigPath       String?
@@ -700,6 +696,10 @@ model Equipo {
   /// Identificador interno del hardware (UUID SMBIOS o serial de placa) enviado por el agente.
   /// Permite reconocer equipos armados con serial de BIOS genérico.
   hardwareId                  String?
+  solicitanteConfirmadoAt     DateTime?
+  solicitanteConfirmadoEmail  String?
+  solicitanteConfirmadoId     Int?
+  solicitanteConfirmadoPor    String?
   solicitante                 Solicitante?            @relation(fields: [idSolicitante], references: [id_solicitante])
   detalle                     DetalleEquipo?
   detalleTrabajosGestioo      DetalleTrabajoGestioo[] @relation("EquipoToTrabajoGestioo")
@@ -1397,50 +1397,78 @@ model EvidenciaEntrega {
 }
 
 model Ticket {
-  id              Int               @id @default(autoincrement())
-  empresaId       Int
-  requesterId     Int?
-  assigneeId      Int?
-  subject         String
-  status          TicketStatus      @default(NEW)
-  priority        TicketPriority    @default(NORMAL)
-  channel         TicketChannel     @default(WEB)
-  fromEmail       String?
-  inboxEmail      String?
-  firstResponseAt DateTime?
-  resolvedAt      DateTime?
-  closedAt        DateTime?
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-  lastActivityAt  DateTime          @default(now())
-  publicId        String            @unique
-  aiSummary       String?
-  rolAsignado     String?
-  deletedAt       DateTime?
+  id               Int               @id @default(autoincrement())
+  empresaId        Int
+  requesterId      Int?
+  assigneeId       Int?
+  subject          String
+  status           TicketStatus      @default(NEW)
+  priority         TicketPriority    @default(NORMAL)
+  channel          TicketChannel     @default(WEB)
+  fromEmail        String?
+  inboxEmail       String?
+  firstResponseAt  DateTime?
+  resolvedAt       DateTime?
+  closedAt         DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  lastActivityAt   DateTime          @default(now())
+  publicId         String            @unique
+  aiSummary        String?
+  /// IA: cuándo se generó aiSummary
+  aiSummaryAt      DateTime?
+  /// IA: detalle del resumen { problema, datosClave[], acciones[], pendiente, adjuntos[] }
+  aiSummaryDetalle Json?
+  /// IA: el correo que abrió el ticket no parece un ticket real (respuesta automática, boletín, etc.)
+  aiNoTicket       Boolean?
+  /// RESPUESTA_AUTOMATICA | BOLETIN_PUBLICIDAD | NOTIFICACION_SISTEMA | AGRADECIMIENTO_CIERRE | SPAM | OTRO
+  aiNoTicketTipo   String?
+  aiNoTicketMotivo String?
+  rolAsignado      String?
+  deletedAt        DateTime?
   /// *
   /// * Última reapertura real:
   /// * CLOSED/RESOLVED -> OPEN.
   /// * PENDING -> OPEN NO modifica este campo.
-  lastReopenedAt  DateTime?
+  lastReopenedAt   DateTime?
   /// *
   /// * Ciclo SLA actualmente activo.
   /// * 1 = ciclo original.
   /// * 2+ = reaperturas.
-  slaCycleNumber  Int               @default(1)
-  empresa         Empresa           @relation(fields: [empresaId], references: [id_empresa])
-  requester       Solicitante?      @relation(fields: [requesterId], references: [id_solicitante])
-  assignee        Tecnico?          @relation(fields: [assigneeId], references: [id_tecnico])
-  messages        TicketMessage[]
-  events          TicketEvent[]
-  bitacoras       BitacoraTecnico[]
-  recordatorios   Recordatorio[]
-  slaCycles       TicketSlaCycle[]
+  slaCycleNumber   Int               @default(1)
+  empresa          Empresa           @relation(fields: [empresaId], references: [id_empresa])
+  requester        Solicitante?      @relation(fields: [requesterId], references: [id_solicitante])
+  assignee         Tecnico?          @relation(fields: [assigneeId], references: [id_tecnico])
+  messages         TicketMessage[]
+  events           TicketEvent[]
+  bitacoras        BitacoraTecnico[]
+  recordatorios    Recordatorio[]
+  slaCycles        TicketSlaCycle[]
 
   @@index([empresaId])
   @@index([status])
   @@index([assigneeId])
   @@index([createdAt])
   @@index([slaCycleNumber])
+}
+
+/// Registro de cada llamada a la IA: costo (tokens), límite diario y errores
+model IaLlamada {
+  id            Int      @id @default(autoincrement())
+  /// TICKET_ANALISIS, TICKET_RESUMEN, TICKET_REDACCION, ...
+  modulo        String
+  entidadId     Int?
+  usuarioId     Int?
+  modelo        String
+  tokensEntrada Int?
+  tokensSalida  Int?
+  ok            Boolean
+  error         String?
+  duracionMs    Int?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([modulo, entidadId])
 }
 
 model TicketSlaCycle {
@@ -2780,15 +2808,6 @@ model PlantillaCorreo {
   @@index([uso])
 }
 
-// Correos masivos programados (una sola vez). Destinatarios resueltos al enviar.
-enum EstadoCorreoProgramado {
-  PROGRAMADO
-  ENVIANDO
-  ENVIADO
-  CANCELADO
-  ERROR
-}
-
 model CorreoMasivoProgramado {
   id                   Int                    @id @default(autoincrement())
   asunto               String
@@ -2932,8 +2951,6 @@ model LicitacionHitoAviso {
   @@index([createdAt])
 }
 
-// Último día (Chile) en que corrió cada cron diario de avisos.
-// Evita que un redeploy después de la hora vuelva a enviar avisos.
 model CronEjecucionDiaria {
   /// mercado-publico-avisos | funnel-avisos
   nombre      String   @id
@@ -3176,6 +3193,14 @@ model ConsentimientoDatosEvento {
   @@index([tipo])
   @@index([createdAt])
   @@index([consentimientoId, createdAt])
+}
+
+enum EstadoCorreoProgramado {
+  PROGRAMADO
+  ENVIANDO
+  ENVIADO
+  CANCELADO
+  ERROR
 }
 
 enum EstadoCampaniaProteccionDatos {
