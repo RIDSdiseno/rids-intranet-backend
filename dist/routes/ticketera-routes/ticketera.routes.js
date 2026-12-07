@@ -10,6 +10,7 @@ import { getTicketSla } from "../../controllers/tickets-rids/tickets-sla/tickete
 import { buscarContactos } from "../../controllers/tickets-rids/contactos.controller.js";
 import { listTicketEmailTemplates, updateTicketEmailTemplate, previewTicketEmailTemplate, } from "../../controllers/tickets-rids/reply-templates/ticket-email-template.controller.js";
 import multer from "multer";
+import { postEsTicketIA, postRedactarTicketIA, postResumenTicketIA } from "../../controllers/tickets-rids/ticket-ia.controller.js";
 import { getTecnicoSignature, updateTecnicoSignatureData, uploadTecnicoSignatureImage, deleteTecnicoSignatureImage, } from "../../controllers/tickets-rids/reply-templates/tecnico-signature.controller.js";
 import { getTicketEmailSignature, updateTicketEmailSignature } from "../../controllers/tickets-rids/reply-templates/ticket-default-signature.controller.js";
 import { getTicketMetricsByTecnico, getWorstClosedTicketsByTecnico } from "../../controllers/tickets-rids/tecnicos-metrics.controller.js";
@@ -93,6 +94,10 @@ ticketeraRouter.get("/:id", auth(), onlyOwnEmpresa(), getTicketById);
 ticketeraRouter.patch("/:id", auth(), onlyRole(...ROLES_INTERNOS), updateTicket);
 // Responder — solo internos
 ticketeraRouter.post("/:id/reply", auth(), onlyRole(...ROLES_INTERNOS), handleTicketAttachmentsUpload, replyTicketAsAgent);
+// IA — solo internos
+ticketeraRouter.post("/:id/ia/resumen", auth(), onlyRole(...ROLES_INTERNOS), postResumenTicketIA);
+ticketeraRouter.post("/:id/ia/es-ticket", auth(), onlyRole(...ROLES_INTERNOS), postEsTicketIA);
+ticketeraRouter.post("/:id/ia/redactar", auth(), onlyRole(...ROLES_INTERNOS), postRedactarTicketIA);
 // Eliminar — solo ADMIN
 ticketeraRouter.delete("/:id", auth(), onlyRole(...ROLES_ADMIN), deleteTicket);
 export default ticketeraRouter;

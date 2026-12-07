@@ -134,10 +134,6 @@ export declare function getInventarioByEmpresa(params: InventarioParams): Promis
     requiereRevisionSolicitante: boolean;
     solicitanteDetectadoEmail: string | null;
     solicitanteDetectadoId: number | null;
-    solicitanteConfirmadoAt: Date | null;
-    solicitanteConfirmadoId: number | null;
-    solicitanteConfirmadoEmail: string | null;
-    solicitanteConfirmadoPor: string | null;
     usuarioActual: string | null;
     observaciones: string | null;
     mantGeneralConfigPath: string | null;
@@ -149,6 +145,10 @@ export declare function getInventarioByEmpresa(params: InventarioParams): Promis
     mantGeneralVersion: string | null;
     propietarioExterno: string | null;
     hardwareId: string | null;
+    solicitanteConfirmadoAt: Date | null;
+    solicitanteConfirmadoEmail: string | null;
+    solicitanteConfirmadoId: number | null;
+    solicitanteConfirmadoPor: string | null;
 }[]>;
 export {};
 //# sourceMappingURL=inventario.service.d.ts.map

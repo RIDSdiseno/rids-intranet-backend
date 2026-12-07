@@ -741,7 +741,7 @@ export async function replyTicketAsAgent(req, res) {
 // Listar tickets con filtros
 export async function listTickets(req, res) {
     try {
-        const { status, priority, assigneeId, empresaId, area, search, page = "1", pageSize = "30", from, to, } = req.query;
+        const { status, priority, assigneeId, empresaId, area, search, page = "1", pageSize = "30", from, to, iaNoTicket, } = req.query;
         const user = req.user;
         const isCliente = user?.rol === "CLIENTE";
         const pageNum = Math.max(Number(page), 1);
@@ -780,6 +780,9 @@ export async function listTickets(req, res) {
             }
             if (assigneeId) {
                 whereActual.assigneeId = Number(assigneeId);
+            }
+            if (String(iaNoTicket ?? "") === "1") {
+                whereActual.aiNoTicket = true;
             }
             if (area &&
                 String(area).trim() &&
@@ -920,7 +923,18 @@ export async function listTickets(req, res) {
                     ? "INTERNAL"
                     : lastMsg.direction ?? null;
             }
-            return { ...ticket, messages, lastMessageDirection, sla };
+            /* CLIENTE: sin campos de IA (igual que en getTicketById) */
+            const camposIa = isCliente
+                ? {
+                    aiSummary: null,
+                    aiSummaryAt: null,
+                    aiSummaryDetalle: null,
+                    aiNoTicket: null,
+                    aiNoTicketTipo: null,
+                    aiNoTicketMotivo: null,
+                }
+                : {};
+            return { ...ticket, ...camposIa, messages, lastMessageDirection, sla };
         });
         return res.json({
             ok: true,
@@ -1001,6 +1015,12 @@ export async function getTicketById(req, res) {
             ticketFinal = {
                 ...ticket,
                 messages: ticket.messages.filter((m) => !m.isInternal),
+                aiSummary: null,
+                aiSummaryAt: null,
+                aiSummaryDetalle: null,
+                aiNoTicket: null,
+                aiNoTicketTipo: null,
+                aiNoTicketMotivo: null,
             };
         }
         if (!isCliente) {
