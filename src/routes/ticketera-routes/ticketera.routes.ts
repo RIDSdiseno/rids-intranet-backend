@@ -32,6 +32,13 @@ import {
 import multer from "multer";
 import { postEsTicketIA, postRedactarTicketIA, postResumenTicketIA } from "../../controllers/tickets-rids/ticket-ia.controller.js";
 import {
+    crearRespuestaPredefinida,
+    editarRespuestaPredefinida,
+    eliminarRespuestaPredefinida,
+    listarRespuestasPredefinidas,
+    usoRespuestaPredefinida,
+} from "../../controllers/tickets-rids/ticket-respuestas.controller.js";
+import {
     getTecnicoSignature,
     updateTecnicoSignatureData,
     uploadTecnicoSignatureImage,
@@ -92,6 +99,13 @@ ticketeraRouter.get(
 
 // SLA, KPIs, dashboards — no exponer a CLIENTEs
 ticketeraRouter.get("/sla", auth(), onlyRole(...ROLES_INTERNOS), getTicketSla);
+
+// Respuestas guardadas — cualquier interno las crea, edita y elimina
+ticketeraRouter.get("/respuestas", auth(), onlyRole(...ROLES_INTERNOS), listarRespuestasPredefinidas);
+ticketeraRouter.post("/respuestas", auth(), onlyRole(...ROLES_INTERNOS), crearRespuestaPredefinida);
+ticketeraRouter.patch("/respuestas/:rid", auth(), onlyRole(...ROLES_INTERNOS), editarRespuestaPredefinida);
+ticketeraRouter.delete("/respuestas/:rid", auth(), onlyRole(...ROLES_INTERNOS), eliminarRespuestaPredefinida);
+ticketeraRouter.post("/respuestas/:rid/uso", auth(), onlyRole(...ROLES_INTERNOS), usoRespuestaPredefinida);
 
 // Home summary — disponible para todos los autenticados (muestra conteos propios para cliente)
 ticketeraRouter.get(

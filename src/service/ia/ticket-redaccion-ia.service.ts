@@ -6,7 +6,9 @@
 // El texto vuelve al cuadro de respuesta; siempre lo revisa y envía el técnico.
 // Tono formal, de usted, con la misma estructura de la plantilla actual.
 
-import { anonimizarTexto, iaTexto } from "./ia-cliente.service.js";
+import { prisma } from "../../lib/prisma.js";
+import { anonimizarTexto, iaJson, iaTexto, quitarHistorialCorreo } from "./ia-cliente.service.js";
+import { buscarTicketsParecidos } from "./tickets-parecidos.service.js";
 import { cargarHiloTicket } from "./ticket-ia.service.js";
 
 export type ModoRedaccion = "SUGERIR" | "MEJORAR" | "INDICACIONES";
@@ -67,6 +69,95 @@ function limpiarSalida(texto: string) {
    REDACTAR
 ========================================================= */
 
+/* =========================================================
+   REFERENCIAS: respuestas guardadas y respuestas pasadas
+========================================================= */
+
+const MAX_RESPUESTAS_GUARDADAS = 30;
+const MAX_CHARS_RESPUESTA_GUARDADA = 700;
+const MAX_CHARS_RESPUESTAS_TOTAL = 12_000;
+const MAX_EJEMPLOS_PASADOS = 3;
+const MAX_CHARS_EJEMPLO = 1_200;
+
+export type RespuestaGuardadaUsada = { id: number; titulo: string };
+
+export type ResultadoRedaccion = {
+    texto: string;
+    /** Respuesta guardada que la IA usó como base (solo SUGERIR / INDICACIONES). */
+    basadaEn: RespuestaGuardadaUsada | null;
+};
+
+/** Respuestas guardadas activas (las más usadas primero), recortadas para no inflar la consulta. */
+async function respuestasGuardadasParaIa(): Promise<{ texto: string; lista: RespuestaGuardadaUsada[] }> {
+    const filas = await prisma.ticketRespuestaPredefinida.findMany({
+        where: { activo: true },
+        orderBy: [{ usos: "desc" }, { titulo: "asc" }],
+        take: MAX_RESPUESTAS_GUARDADAS,
+        select: { id: true, titulo: true, categoria: true, texto: true },
+    });
+
+    const lista: RespuestaGuardadaUsada[] = [];
+    const partes: string[] = [];
+    let total = 0;
+
+    for (const r of filas) {
+        const cuerpo = anonimizarTexto(r.texto.trim()).slice(0, MAX_CHARS_RESPUESTA_GUARDADA);
+        const bloque = `[R${r.id}] ${r.titulo}${r.categoria ? ` (${r.categoria})` : ""}\n${cuerpo}`;
+        if (total + bloque.length > MAX_CHARS_RESPUESTAS_TOTAL) break;
+
+        total += bloque.length;
+        partes.push(bloque);
+        lista.push({ id: r.id, titulo: r.titulo });
+    }
+
+    return { texto: partes.join("\n\n"), lista };
+}
+
+/** Respuestas de soporte en tickets cerrados con asunto parecido (la primera de cada uno, sin el acuse). */
+async function ejemplosRespuestasPasadas(ticketId: number, asunto: string, contenido: string): Promise<string> {
+    const parecidos = await buscarTicketsParecidos(ticketId, { asunto, contenido }, {
+        max: MAX_EJEMPLOS_PASADOS,
+        maxCharsRespuesta: MAX_CHARS_EJEMPLO,
+    });
+
+    return parecidos
+        .map(
+            (p, i) =>
+                `Ejemplo ${i + 1} — asunto «${p.asunto}»\n` +
+                (p.problema ? `Problema reportado: ${p.problema.slice(0, 300)}\n` : "") +
+                `Respuesta de soporte:\n${p.respuestas[0] ?? ""}`
+        )
+        .join("\n\n");
+}
+
+const REGLAS_REFERENCIAS =
+    "Puede venir una lista de «respuestas guardadas» del equipo, cada una con su número [RN]. Si una calza con lo que hay que " +
+    "responder, úsala como base: mantén su contenido y procedimiento y adáptala al ticket (nombre, detalles del caso). " +
+    "No mezcles varias ni la fuerces si no corresponde. Indica su número N en «respuestaGuardada»; si ninguna calza, null. " +
+    "También pueden venir respuestas de soporte a tickets parecidos de otros clientes: úsalas solo como referencia de tono y " +
+    "de cómo se suele proceder; nunca copies nombres, datos ni compromisos de esos tickets. " +
+    "Entrega el correo completo en el campo «texto».";
+
+const ESQUEMA_REDACCION = {
+    name: "redaccion_ticket",
+    schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["texto", "respuestaGuardada"],
+        properties: {
+            texto: { type: "string", description: "Texto completo del correo al cliente." },
+            respuestaGuardada: {
+                type: ["integer", "null"],
+                description: "Número N de la respuesta guardada [RN] usada como base, o null si no se usó ninguna.",
+            },
+        },
+    },
+};
+
+/* =========================================================
+   REDACTAR
+========================================================= */
+
 export async function redactarRespuestaTicketIA(params: {
     ticketId: number;
     modo: ModoRedaccion;
@@ -75,7 +166,7 @@ export async function redactarRespuestaTicketIA(params: {
     /** Instrucción corta del técnico (INDICACIONES). */
     instruccion?: string;
     usuarioId?: number | null;
-}): Promise<string | null> {
+}): Promise<ResultadoRedaccion | null> {
     const datos = await cargarHiloTicket(params.ticketId);
     if (!datos) return null;
 
@@ -88,39 +179,74 @@ export async function redactarRespuestaTicketIA(params: {
         `Hilo (del más antiguo al más reciente):\n${datos.hilo || "(sin mensajes)"}` +
         (datos.adjuntos ? `\n\n${datos.adjuntos}` : "");
 
-    let pedido: string;
-    let restaurar = (s: string) => s;
-
+    /* MEJORAR: solo corrige el texto del técnico; no usa referencias */
     if (params.modo === "MEJORAR") {
         const m = enmascarar((params.texto ?? "").slice(0, MAX_CHARS_TEXTO_TECNICO));
-        restaurar = m.restaurar;
 
-        pedido =
+        const pedido =
             "Corrige la ortografía, la gramática y la redacción del siguiente borrador del técnico, con tono formal de usted. " +
             "No agregues información, pasos ni compromisos nuevos y no quites contenido; mantén el saludo y el cierre si los tiene.\n\n" +
             `Borrador del técnico:\n${m.texto}`;
-    } else if (params.modo === "INDICACIONES") {
-        pedido =
-            "Redacta la respuesta al cliente siguiendo esta indicación del técnico " +
-            "(es lo que se le quiere comunicar; no agregues otros compromisos):\n" +
-            (params.instruccion ?? "").slice(0, MAX_CHARS_INSTRUCCION);
-    } else {
-        pedido =
-            "Redacta la respuesta de soporte al último mensaje del cliente. Si el problema ya se está atendiendo, informa el estado " +
-            "según el hilo; si falta información para avanzar, pídela de forma concreta. No inventes lo que soporte hizo o hará.";
+
+        const salida = await iaTexto({
+            modulo: "TICKET_REDACCION",
+            entidadId: params.ticketId,
+            usuarioId: params.usuarioId ?? null,
+            temperatura: 0.2,
+            maxTokens: 900,
+            mensajes: [
+                { role: "system", content: INSTRUCCIONES },
+                { role: "user", content: `${contexto}\n\n---\n${pedido}` },
+            ],
+        });
+
+        return { texto: limpiarSalida(m.restaurar(salida)), basadaEn: null };
     }
 
-    const salida = await iaTexto({
+    const pedido =
+        params.modo === "INDICACIONES"
+            ? "Redacta la respuesta al cliente siguiendo esta indicación del técnico " +
+            "(es lo que se le quiere comunicar; no agregues otros compromisos):\n" +
+            (params.instruccion ?? "").slice(0, MAX_CHARS_INSTRUCCION)
+            : "Redacta la respuesta de soporte al último mensaje del cliente. Si el problema ya se está atendiendo, informa el estado " +
+            "según el hilo; si falta información para avanzar, pídela de forma concreta. No inventes lo que soporte hizo o hará.";
+
+    /* Referencias: respuestas guardadas (ambos modos) y respuestas pasadas parecidas (solo SUGERIR) */
+    const [guardadas, ejemplos] = await Promise.all([
+        respuestasGuardadasParaIa(),
+        params.modo === "SUGERIR"
+            ? ejemplosRespuestasPasadas(
+                params.ticketId,
+                datos.ticket.subject,
+                [...datos.ticket.messages].reverse().find((m) => m.direction === "INBOUND")?.bodyText ?? ""
+            )
+            : Promise.resolve(""),
+    ]);
+
+    const referencias =
+        (guardadas.texto ? `\n\n---\nRespuestas guardadas del equipo:\n${guardadas.texto}` : "") +
+        (ejemplos ? `\n\n---\nRespuestas de soporte a tickets parecidos (otros clientes, solo referencia):\n${ejemplos}` : "");
+
+    const r = await iaJson<{ texto: string; respuestaGuardada: number | null }>({
         modulo: "TICKET_REDACCION",
         entidadId: params.ticketId,
         usuarioId: params.usuarioId ?? null,
-        temperatura: params.modo === "MEJORAR" ? 0.2 : 0.4,
-        maxTokens: 900,
+        temperatura: 0.4,
+        maxTokens: 1_000,
+        esquema: ESQUEMA_REDACCION,
         mensajes: [
-            { role: "system", content: INSTRUCCIONES },
-            { role: "user", content: `${contexto}\n\n---\n${pedido}` },
+            { role: "system", content: `${INSTRUCCIONES} ${REGLAS_REFERENCIAS}` },
+            { role: "user", content: `${contexto}${referencias}\n\n---\n${pedido}` },
         ],
     });
 
-    return limpiarSalida(restaurar(salida));
+    const basadaEn = guardadas.lista.find((g) => g.id === r.respuestaGuardada) ?? null;
+
+    if (basadaEn) {
+        await prisma.ticketRespuestaPredefinida
+            .update({ where: { id: basadaEn.id }, data: { usos: { increment: 1 } } })
+            .catch(() => undefined);
+    }
+
+    return { texto: limpiarSalida(String(r.texto ?? "")), basadaEn };
 }

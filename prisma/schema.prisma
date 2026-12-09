@@ -1590,6 +1590,22 @@ model TicketEmailTemplate {
   updatedAt   DateTime @updatedAt
 }
 
+/// Respuestas guardadas de la mesa de ayuda: el técnico las inserta y la IA las usa como base al sugerir.
+model TicketRespuestaPredefinida {
+  id               Int      @id @default(autoincrement())
+  titulo           String
+  categoria        String?
+  texto            String
+  activo           Boolean  @default(true)
+  usos             Int      @default(0)
+  creadoPorId      Int?
+  actualizadoPorId Int?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([activo])
+}
+
 model TicketEmailSignature {
   id        Int      @id @default(autoincrement())
   nombre    String   @default("Equipo de Soporte Técnico")
