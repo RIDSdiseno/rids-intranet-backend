@@ -91,7 +91,11 @@ export async function createDetalleTrabajo(req: Request, res: Response) {
 
         let numeroOrden: string | null = null;
 
-        if (data.area === "ENTRADA") {
+        /* Salida directa: SALIDA sin orden de entrada (el equipo no pasó por ingreso).
+    Lleva su propio número OT y queda como su propio grupo. */
+        const salidaDirecta = data.area === "SALIDA" && !data.ordenGrupoId;
+
+        if (data.area === "ENTRADA" || salidaDirecta) {
             numeroOrden = await generarNumeroOrdenOT();
         }
 
@@ -103,7 +107,7 @@ export async function createDetalleTrabajo(req: Request, res: Response) {
 
         let ordenGrupoIdFinal: number | null = null;
 
-        if (data.area === "SALIDA") {
+        if (data.area === "SALIDA" && !salidaDirecta) {
             ordenGrupoIdFinal =
                 data.ordenGrupoId
                     ? Number(data.ordenGrupoId)
@@ -280,7 +284,7 @@ export async function createDetalleTrabajo(req: Request, res: Response) {
                                 ? Number(data.ordenGrupoId)
                                 : null,
                     fechaIngreso:
-                        data.area === "ENTRADA"
+                        data.area === "ENTRADA" || salidaDirecta
                             ? fechaTrabajo
                             : data.fechaIngreso
                                 ? new Date(data.fechaIngreso)
@@ -313,8 +317,8 @@ export async function createDetalleTrabajo(req: Request, res: Response) {
                 },
             });
 
-            // Autoasignar ordenGrupoId para órdenes de ENTRADA
-            if (nuevoTrabajo.area === "ENTRADA") {
+            // Autoasignar ordenGrupoId para órdenes de ENTRADA y salidas directas (son su propio grupo)
+            if (nuevoTrabajo.area === "ENTRADA" || salidaDirecta) {
                 await tx.detalleTrabajoGestioo.update({
                     where: { id: nuevoTrabajo.id },
                     data: { ordenGrupoId: nuevoTrabajo.id },

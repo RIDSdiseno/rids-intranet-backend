@@ -497,6 +497,12 @@ export async function sincronizarOportunidadesMercadoPublico() {
                 montoEstimado,
 
                 fechaCierre,
+
+                /* La ubicación del comprador suma o resta (cerca de Santiago = mejor) */
+                region:
+                    textoONull(
+                        detalle.Comprador?.RegionUnidad
+                    )
             });
 
 
