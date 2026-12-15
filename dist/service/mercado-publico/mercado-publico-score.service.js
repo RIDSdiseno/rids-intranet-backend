@@ -137,7 +137,45 @@ function contieneTermino(texto, termino) {
     const expresion = new RegExp(`(^|[^a-z0-9])${escaparRegex(terminoNormalizado)}([^a-z0-9]|$)`, "i");
     return expresion.test(texto);
 }
-export function calcularScoreMercadoPublico({ nombre, descripcion, items, montoEstimado, fechaCierre, }) {
+// ==========================================
+// UBICACIÓN (región de la unidad compradora)
+// ==========================================
+// Cerca de Santiago suma, lejos resta. Se compara por palabras clave
+// sobre el nombre normalizado que entrega Mercado Público
+// (ej. «Región Metropolitana de Santiago», «Región del Libertador General Bernardo O´Higgins»).
+const PUNTOS_REGION = [
+    { claves: ["metropolitana", "santiago"], etiqueta: "Metropolitana", puntos: 15 },
+    { claves: ["valparaiso"], etiqueta: "Valparaíso", puntos: 8 },
+    { claves: ["higgins", "libertador"], etiqueta: "O'Higgins", puntos: 8 },
+    { claves: ["coquimbo"], etiqueta: "Coquimbo", puntos: 0 },
+    { claves: ["maule"], etiqueta: "Maule", puntos: 0 },
+    { claves: ["nuble"], etiqueta: "Ñuble", puntos: -5 },
+    { claves: ["biobio", "bio bio", "bio-bio"], etiqueta: "Biobío", puntos: -5 },
+    { claves: ["araucania"], etiqueta: "Araucanía", puntos: -5 },
+    { claves: ["los rios"], etiqueta: "Los Ríos", puntos: -10 },
+    { claves: ["los lagos"], etiqueta: "Los Lagos", puntos: -10 },
+    { claves: ["atacama"], etiqueta: "Atacama", puntos: -10 },
+    { claves: ["antofagasta"], etiqueta: "Antofagasta", puntos: -10 },
+    { claves: ["arica", "parinacota"], etiqueta: "Arica y Parinacota", puntos: -15 },
+    { claves: ["tarapaca"], etiqueta: "Tarapacá", puntos: -15 },
+    { claves: ["aysen", "aisen", "ibanez"], etiqueta: "Aysén", puntos: -15 },
+    { claves: ["magallanes", "antartica"], etiqueta: "Magallanes", puntos: -15 },
+];
+/** Puntos por región. Sin región o no reconocida → 0 (no premia ni castiga). */
+export function puntosUbicacionMercadoPublico(region) {
+    const texto = normalizar(region ?? "")
+        .replace(/[´'`]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!texto) {
+        return { puntos: 0, etiqueta: null };
+    }
+    const encontrada = PUNTOS_REGION.find((r) => r.claves.some((clave) => texto.includes(clave)));
+    return encontrada
+        ? { puntos: encontrada.puntos, etiqueta: encontrada.etiqueta }
+        : { puntos: 0, etiqueta: null };
+}
+export function calcularScoreMercadoPublico({ nombre, descripcion, items, montoEstimado, fechaCierre, region, }) {
     const texto = normalizar([
         nombre,
         descripcion,
@@ -179,6 +217,7 @@ export function calcularScoreMercadoPublico({ nombre, descripcion, items, montoE
             score: 0,
             scoreAfinidad: 0,
             scoreComercial: 0,
+            scoreUbicacion: 0,
             tieneAfinidadTecnica: false,
             nivel: "BAJA",
             coincidencias: [],
@@ -224,10 +263,20 @@ export function calcularScoreMercadoPublico({ nombre, descripcion, items, montoE
         }
     }
     // ==========================================
+    // UBICACIÓN
+    // ==========================================
+    const ubicacion = puntosUbicacionMercadoPublico(region);
+    const scoreUbicacion = ubicacion.puntos;
+    if (ubicacion.etiqueta &&
+        ubicacion.puntos !== 0) {
+        coincidencias.add(`Ubicación: ${ubicacion.etiqueta} (${ubicacion.puntos > 0 ? "+" : ""}${ubicacion.puntos})`);
+    }
+    // ==========================================
     // SCORE FINAL
     // ==========================================
     const score = Math.max(0, Math.min(100, scoreAfinidad +
-        scoreComercial));
+        scoreComercial +
+        scoreUbicacion));
     let nivel;
     if (score >=
         85) {
@@ -252,6 +301,7 @@ export function calcularScoreMercadoPublico({ nombre, descripcion, items, montoE
         score,
         scoreAfinidad,
         scoreComercial,
+        scoreUbicacion,
         tieneAfinidadTecnica,
         nivel,
         coincidencias: Array.from(coincidencias),

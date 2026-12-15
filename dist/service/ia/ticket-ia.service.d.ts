@@ -6,6 +6,15 @@ export type DetalleResumenTicket = {
     acciones: string[];
     pendiente: string;
     adjuntos: string[];
+    /** Qué se hizo en tickets parecidos ya cerrados (solo los que tratan del mismo problema). */
+    solucionesAnteriores: Array<{
+        ticketId: number;
+        solucion: string;
+    }>;
+    /** Qué probar, solo si lo respaldan esos tickets. Vacío si no. */
+    posibleSolucion: string;
+    /** Tickets parecidos que se le pasaron a la IA (0 = no se encontró ninguno). */
+    ticketsRevisados?: number;
 };
 export type ResultadoTicketIa = {
     aiSummary: string | null;

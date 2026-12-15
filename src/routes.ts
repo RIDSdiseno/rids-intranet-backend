@@ -29,6 +29,7 @@ import reportesUploadRouter from "./routes/reportes-routes/reportes-upload.route
 /* ===================== GESTIOO ===================== */
 import entidadesRouter from "./routes/entidades.routes.js";
 import productosGestiooRouter from "./routes/productos-gestioo.routes.js";
+import tipoCambioRouter from "./routes/cotizaciones-routes/tipo-cambio.routes.js";
 import serviciosGestiooRouter from "./routes/servicios-gestioo.routes.js";
 import marcasGestiooRouter from "./routes/marcas-gestioo.routes.js";
 import modelosGestiooRouter from "./routes/modelos-gestioo.routes.js"; // <- si tu archivo real es modelos.routes.js, ajusta
@@ -235,6 +236,7 @@ api.use("/helpdesk/tickets", ticketeraRouter);
 /* ===================== GESTIOO ===================== */
 api.use("/entidades", entidadesRouter);
 api.use("/productos-gestioo", productosGestiooRouter);
+api.use("/tipo-cambio", tipoCambioRouter);
 api.use("/servicios-gestioo", serviciosGestiooRouter);
 api.use("/marcas-gestioo", marcasGestiooRouter);
 api.use("/modelos", modelosGestiooRouter);

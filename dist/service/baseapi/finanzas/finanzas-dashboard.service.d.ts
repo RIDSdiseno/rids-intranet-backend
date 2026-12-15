@@ -15,6 +15,12 @@ type MesDashboard = {
     vencido: number;
     documentosVencidos: number;
     recordatorios: number;
+    ivaDebito: number;
+    ivaCredito: number;
+    ivaNoRecuperable: number;
+    ivaRemanenteAnterior: number;
+    ivaAPagar: number;
+    ivaRemanente: number;
 };
 type FinanzasResumen = {
     montoFacturado: number;
@@ -28,6 +34,10 @@ type FinanzasResumen = {
     montoPagado: number;
     documentosPagados: number;
     recordatoriosEnviados: number;
+    ivaDebito: number;
+    ivaCredito: number;
+    ivaAPagar: number;
+    ivaRemanente: number;
 };
 export declare function obtenerDashboardFinanzas(params: {
     empresaKey: EmpresaKey;
@@ -57,6 +67,56 @@ export declare function obtenerDashboardFinanzas(params: {
         mejoresPagadores: import("./finanzas-clientes.service.js").FinanzasClientePago[];
         mayorRiesgo: import("./finanzas-clientes.service.js").FinanzasClientePago[];
         clientes: import("./finanzas-clientes.service.js").FinanzasClientePago[];
+    };
+}>;
+export type DocumentoIvaVenta = {
+    tipoDoc: number;
+    folio: string;
+    fecha: string;
+    rut: string;
+    razonSocial: string;
+    exento: number;
+    neto: number;
+    iva: number;
+    total: number;
+    esNotaCredito: boolean;
+};
+export type DocumentoIvaCompra = {
+    tipoDoc: number;
+    tipoCompra: string;
+    folio: string;
+    fecha: string;
+    rut: string;
+    razonSocial: string;
+    exento: number;
+    neto: number;
+    ivaRecuperable: number;
+    ivaNoRecuperable: number;
+    ivaUsoComun: number;
+    total: number;
+    esNotaCredito: boolean;
+};
+export declare function obtenerDetalleIvaMes(params: {
+    empresaKey: EmpresaKey;
+    ano: number;
+    mes: number;
+}): Promise<{
+    empresa: EmpresaKey;
+    ano: number;
+    mes: number;
+    ventas: DocumentoIvaVenta[];
+    compras: DocumentoIvaCompra[];
+    totales: {
+        ivaDebito: number;
+        netoVentas: number;
+        ivaCredito: number;
+        ivaNoRecuperable: number;
+        ivaUsoComun: number;
+        netoCompras: number;
+    };
+    actualizado: {
+        ventas: Date | null;
+        compras: Date | null;
     };
 }>;
 export {};

@@ -104,7 +104,14 @@ export async function postRedactarTicketIA(req, res) {
         const resultado = await redactarRespuestaTicketIA({ ticketId: id, modo, texto, instruccion, usuarioId: req.user?.id ?? null });
         if (resultado === null)
             return res.status(404).json({ ok: false, message: "Ticket no encontrado." });
-        return res.json({ ok: true, data: { texto: resultado, restantes: usuarioId ? Math.max(0, maximo - usadas - 1) : null } });
+        return res.json({
+            ok: true,
+            data: {
+                texto: resultado.texto,
+                basadaEn: resultado.basadaEn,
+                restantes: usuarioId ? Math.max(0, maximo - usadas - 1) : null,
+            },
+        });
     }
     catch (error) {
         const message = error instanceof Error ? error.message : String(error);

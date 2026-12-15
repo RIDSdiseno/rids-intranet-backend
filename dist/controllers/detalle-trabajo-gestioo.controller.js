@@ -67,7 +67,10 @@ export async function createDetalleTrabajo(req, res) {
             }
         }
         let numeroOrden = null;
-        if (data.area === "ENTRADA") {
+        /* Salida directa: SALIDA sin orden de entrada (el equipo no pasó por ingreso).
+    Lleva su propio número OT y queda como su propio grupo. */
+        const salidaDirecta = data.area === "SALIDA" && !data.ordenGrupoId;
+        if (data.area === "ENTRADA" || salidaDirecta) {
             numeroOrden = await generarNumeroOrdenOT();
         }
         const fechaTrabajo = data.fecha ? new Date(data.fecha) : new Date();
@@ -75,7 +78,7 @@ export async function createDetalleTrabajo(req, res) {
    VALIDAR ORDEN DE SALIDA
 ===================================================== */
         let ordenGrupoIdFinal = null;
-        if (data.area === "SALIDA") {
+        if (data.area === "SALIDA" && !salidaDirecta) {
             ordenGrupoIdFinal =
                 data.ordenGrupoId
                     ? Number(data.ordenGrupoId)
@@ -202,7 +205,7 @@ export async function createDetalleTrabajo(req, res) {
                         : data.ordenGrupoId
                             ? Number(data.ordenGrupoId)
                             : null,
-                    fechaIngreso: data.area === "ENTRADA"
+                    fechaIngreso: data.area === "ENTRADA" || salidaDirecta
                         ? fechaTrabajo
                         : data.fechaIngreso
                             ? new Date(data.fechaIngreso)
@@ -229,8 +232,8 @@ export async function createDetalleTrabajo(req, res) {
                         : null,
                 },
             });
-            // Autoasignar ordenGrupoId para órdenes de ENTRADA
-            if (nuevoTrabajo.area === "ENTRADA") {
+            // Autoasignar ordenGrupoId para órdenes de ENTRADA y salidas directas (son su propio grupo)
+            if (nuevoTrabajo.area === "ENTRADA" || salidaDirecta) {
                 await tx.detalleTrabajoGestioo.update({
                     where: { id: nuevoTrabajo.id },
                     data: { ordenGrupoId: nuevoTrabajo.id },

@@ -1415,15 +1415,6 @@ model Ticket {
   lastActivityAt   DateTime          @default(now())
   publicId         String            @unique
   aiSummary        String?
-  /// IA: cuándo se generó aiSummary
-  aiSummaryAt      DateTime?
-  /// IA: detalle del resumen { problema, datosClave[], acciones[], pendiente, adjuntos[] }
-  aiSummaryDetalle Json?
-  /// IA: el correo que abrió el ticket no parece un ticket real (respuesta automática, boletín, etc.)
-  aiNoTicket       Boolean?
-  /// RESPUESTA_AUTOMATICA | BOLETIN_PUBLICIDAD | NOTIFICACION_SISTEMA | AGRADECIMIENTO_CIERRE | SPAM | OTRO
-  aiNoTicketTipo   String?
-  aiNoTicketMotivo String?
   rolAsignado      String?
   deletedAt        DateTime?
   /// *
@@ -1436,6 +1427,15 @@ model Ticket {
   /// * 1 = ciclo original.
   /// * 2+ = reaperturas.
   slaCycleNumber   Int               @default(1)
+  /// IA: el correo que abrió el ticket no parece un ticket real (respuesta automática, boletín, etc.)
+  aiNoTicket       Boolean?
+  aiNoTicketMotivo String?
+  /// RESPUESTA_AUTOMATICA | BOLETIN_PUBLICIDAD | NOTIFICACION_SISTEMA | AGRADECIMIENTO_CIERRE | SPAM | OTRO
+  aiNoTicketTipo   String?
+  /// IA: cuándo se generó aiSummary
+  aiSummaryAt      DateTime?
+  /// IA: detalle del resumen { problema, datosClave[], acciones[], pendiente, adjuntos[] }
+  aiSummaryDetalle Json?
   empresa          Empresa           @relation(fields: [empresaId], references: [id_empresa])
   requester        Solicitante?      @relation(fields: [requesterId], references: [id_solicitante])
   assignee         Tecnico?          @relation(fields: [assigneeId], references: [id_tecnico])

@@ -1,0 +1,1 @@
+{"version":3,"file":"tipo-cambio.service.d.ts","sourceRoot":"","sources":["../../src/service/tipo-cambio.service.ts"],"names":[],"mappings":"AAMA,MAAM,MAAM,WAAW,GAAG,MAAM,GAAG,YAAY,CAAC;AAEhD,MAAM,WAAW,cAAc;IAC3B,KAAK,EAAE,MAAM,CAAC;IACd,KAAK,EAAE,MAAM,CAAC;IACd,MAAM,EAAE,WAAW,CAAC;CACvB;AA4GD,kGAAkG;AAClG,wBAAsB,qBAAqB,IAAI,OAAO,CAAC,cAAc,CAAC,CAsBrE"}

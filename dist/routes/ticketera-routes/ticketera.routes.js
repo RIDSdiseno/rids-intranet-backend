@@ -11,6 +11,7 @@ import { buscarContactos } from "../../controllers/tickets-rids/contactos.contro
 import { listTicketEmailTemplates, updateTicketEmailTemplate, previewTicketEmailTemplate, } from "../../controllers/tickets-rids/reply-templates/ticket-email-template.controller.js";
 import multer from "multer";
 import { postEsTicketIA, postRedactarTicketIA, postResumenTicketIA } from "../../controllers/tickets-rids/ticket-ia.controller.js";
+import { crearRespuestaPredefinida, editarRespuestaPredefinida, eliminarRespuestaPredefinida, listarRespuestasPredefinidas, usoRespuestaPredefinida, } from "../../controllers/tickets-rids/ticket-respuestas.controller.js";
 import { getTecnicoSignature, updateTecnicoSignatureData, uploadTecnicoSignatureImage, deleteTecnicoSignatureImage, } from "../../controllers/tickets-rids/reply-templates/tecnico-signature.controller.js";
 import { getTicketEmailSignature, updateTicketEmailSignature } from "../../controllers/tickets-rids/reply-templates/ticket-default-signature.controller.js";
 import { getTicketMetricsByTecnico, getWorstClosedTicketsByTecnico } from "../../controllers/tickets-rids/tecnicos-metrics.controller.js";
@@ -41,6 +42,12 @@ ticketeraRouter.get("/", auth(), onlyOwnEmpresa(), listTickets);
 // =======================
 // SLA, KPIs, dashboards — no exponer a CLIENTEs
 ticketeraRouter.get("/sla", auth(), onlyRole(...ROLES_INTERNOS), getTicketSla);
+// Respuestas guardadas — cualquier interno las crea, edita y elimina
+ticketeraRouter.get("/respuestas", auth(), onlyRole(...ROLES_INTERNOS), listarRespuestasPredefinidas);
+ticketeraRouter.post("/respuestas", auth(), onlyRole(...ROLES_INTERNOS), crearRespuestaPredefinida);
+ticketeraRouter.patch("/respuestas/:rid", auth(), onlyRole(...ROLES_INTERNOS), editarRespuestaPredefinida);
+ticketeraRouter.delete("/respuestas/:rid", auth(), onlyRole(...ROLES_INTERNOS), eliminarRespuestaPredefinida);
+ticketeraRouter.post("/respuestas/:rid/uso", auth(), onlyRole(...ROLES_INTERNOS), usoRespuestaPredefinida);
 // Home summary — disponible para todos los autenticados (muestra conteos propios para cliente)
 ticketeraRouter.get("/home-summary", auth(), onlyOwnEmpresa(), getTicketsHomeSummary);
 // Bulk — solo internos

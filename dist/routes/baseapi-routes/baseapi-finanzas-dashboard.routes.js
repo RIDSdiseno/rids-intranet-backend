@@ -1,6 +1,6 @@
 import { Router, } from "express";
 import multer from "multer";
-import { getFinanzasDashboard, } from "../../controllers/baseapi/baseapi-finanzas-dashboard.controller.js";
+import { getFinanzasDashboard, getDetalleIvaFinanzas, } from "../../controllers/baseapi/baseapi-finanzas-dashboard.controller.js";
 import { getResumenCxc, getDocumentosCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc.controller.js";
 import { getOpcionesEnvioCxc, postEnviarFacturaCxc, postEnviarRecordatorioCxc, getContactosEnvioCxc, postEnviarMasivoCxc, } from "../../controllers/baseapi/baseapi-finanzas-cxc-envios.controller.js";
 import { getClientesCxc, getFichaClienteCxc, getAvisosClienteCxc, patchConfigClienteCxc, putContactoClienteCxc, deleteContactoClienteCxc, } from "../../controllers/baseapi/baseapi-finanzas-clientes-cxc.controller.js";
@@ -12,6 +12,8 @@ import { auth, } from "../../middlewares/auth.js";
 import { onlyRole, } from "../../middlewares/roles.js";
 const router = Router();
 router.get("/dashboard", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getFinanzasDashboard);
+/* Detalle de IVA de un mes (documentos del RCV en caché) */
+router.get("/iva/detalle", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getDetalleIvaFinanzas);
 router.get("/cxc/resumen", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getResumenCxc);
 router.get("/cxc/documentos", auth(), onlyRole("ADMINISTRACION", "VENTAS"), getDocumentosCxc);
 /* Fase 2b: reenviar factura y recordatorio manual */

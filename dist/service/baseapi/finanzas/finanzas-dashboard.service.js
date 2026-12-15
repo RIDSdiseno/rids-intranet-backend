@@ -119,6 +119,19 @@ function getTipoDte(doc) {
         doc?.["Tipo Doc"] ??
         0);
 }
+// Campos del RCV (BaseAPI), verificados el 15-12-2026 en SiiApiCache.
+function getMontoIvaVenta(doc) {
+    return toNumber(doc?.["Monto IVA"] ??
+        0);
+}
+function getIvaRecuperableCompra(doc) {
+    return toNumber(doc?.["Monto IVA Recuperable"] ??
+        0);
+}
+function getIvaNoRecuperableCompra(doc) {
+    return toNumber(doc?.["Monto Iva No Recuperable"] ??
+        0);
+}
 function esNotaCredito(doc) {
     return getTipoDte(doc) === 61;
 }
@@ -316,6 +329,12 @@ export async function obtenerDashboardFinanzas(params) {
         comprasBruto: 0,
         comprasNeto: 0,
         documentosCompras: 0,
+        ivaDebito: 0,
+        ivaCredito: 0,
+        ivaNoRecuperable: 0,
+        ivaRemanenteAnterior: 0,
+        ivaAPagar: 0,
+        ivaRemanente: 0,
     }));
     /*
      * =====================================================
@@ -359,6 +378,8 @@ export async function obtenerDashboardFinanzas(params) {
                 total * signo;
             bucket.facturadoNeto +=
                 neto * signo;
+            bucket.ivaDebito +=
+                getMontoIvaVenta(doc) * signo;
             bucket.documentosVentas +=
                 1;
             const estado = String(doc
@@ -415,6 +436,10 @@ export async function obtenerDashboardFinanzas(params) {
                 total * signo;
             bucket.comprasNeto +=
                 neto * signo;
+            bucket.ivaCredito +=
+                getIvaRecuperableCompra(doc) * signo;
+            bucket.ivaNoRecuperable +=
+                getIvaNoRecuperableCompra(doc) * signo;
             bucket.documentosCompras +=
                 1;
         }
@@ -464,6 +489,34 @@ export async function obtenerDashboardFinanzas(params) {
     }
     /*
      * =====================================================
+     * 7b. IVA: débito − crédito con arrastre del remanente
+     * dentro del año (sin reajuste UTM ni remanente del
+     * año anterior, ni PPM / retenciones).
+     * =====================================================
+     */
+    const mesesConDatosIva = new Set([
+        ...cachesMensualesConDatos.map((c) => Number(c.mes)),
+        ...cachesComprasMensuales.map((c) => Number(c.mes)),
+    ]);
+    let ivaRemanente = 0;
+    let ivaRemanenteFinal = 0;
+    for (const m of meses) {
+        m.ivaDebito = Math.round(m.ivaDebito);
+        m.ivaCredito = Math.round(m.ivaCredito);
+        m.ivaNoRecuperable = Math.round(m.ivaNoRecuperable);
+        m.ivaRemanenteAnterior = ivaRemanente;
+        const saldo = m.ivaDebito -
+            m.ivaCredito -
+            ivaRemanente;
+        m.ivaAPagar = saldo > 0 ? saldo : 0;
+        ivaRemanente = saldo < 0 ? -saldo : 0;
+        m.ivaRemanente = ivaRemanente;
+        if (mesesConDatosIva.has(m.mes)) {
+            ivaRemanenteFinal = ivaRemanente;
+        }
+    }
+    /*
+     * =====================================================
      * 8. Totales
      * =====================================================
      */
@@ -492,6 +545,12 @@ export async function obtenerDashboardFinanzas(params) {
             item.documentosPagados;
         acc.recordatoriosEnviados +=
             item.recordatorios;
+        acc.ivaDebito +=
+            item.ivaDebito;
+        acc.ivaCredito +=
+            item.ivaCredito;
+        acc.ivaAPagar +=
+            item.ivaAPagar;
         return acc;
     }, {
         montoFacturado: 0,
@@ -505,7 +564,13 @@ export async function obtenerDashboardFinanzas(params) {
         montoPagado: 0,
         documentosPagados: 0,
         recordatoriosEnviados: 0,
+        ivaDebito: 0,
+        ivaCredito: 0,
+        ivaAPagar: 0,
+        ivaRemanente: 0,
     });
+    resumen.ivaRemanente =
+        ivaRemanenteFinal;
     /*
      * IMPORTANTE:
      * totalDocumentos debe representar documentos RCV,
@@ -544,6 +609,88 @@ export async function obtenerDashboardFinanzas(params) {
             updatedAt: item.updatedAt,
         })),
         clientes: analisisClientes,
+    };
+}
+const texto = (v) => String(v ?? "").trim();
+export async function obtenerDetalleIvaMes(params) {
+    const { empresaKey, ano, mes } = params;
+    const mesTexto = String(mes).padStart(2, "0");
+    const mesesPosibles = [mesTexto, String(mes)];
+    const [cachesVentas, cachesCompras] = await Promise.all([
+        prisma.siiApiCache.findMany({
+            where: {
+                empresaKey,
+                tipo: { in: ["ventas", "baseapi-rcv-ventas"] },
+                ano: String(ano),
+                mes: { in: mesesPosibles },
+            },
+            select: { mes: true, tipo: true, data: true, updatedAt: true },
+        }),
+        prisma.siiApiCache.findMany({
+            where: {
+                empresaKey,
+                tipo: { in: ["compras", "baseapi-rcv-compras"] },
+                ano: String(ano),
+                mes: { in: mesesPosibles },
+            },
+            select: { mes: true, tipo: true, data: true, updatedAt: true },
+        }),
+    ]);
+    // Misma prioridad que el dashboard: BaseAPI primero, luego el más reciente.
+    const cacheVentas = seleccionarCachesMensuales(cachesVentas, "baseapi-rcv-ventas", "ventas")[0];
+    const cacheCompras = seleccionarCachesMensuales(cachesCompras, "baseapi-rcv-compras", "compras")[0];
+    const ventas = (cacheVentas ? getDocumentosRcv(cacheVentas.data, "ventas") : []).map((doc) => {
+        const signo = getSignoContableDte(doc);
+        return {
+            tipoDoc: getTipoDte(doc),
+            folio: texto(doc?.["Folio"]),
+            fecha: texto(doc?.["Fecha Docto"]),
+            rut: texto(doc?.["Rut cliente"]),
+            razonSocial: texto(doc?.["Razon Social"]),
+            exento: toNumber(doc?.["Monto Exento"]) * signo,
+            neto: getMontoNeto(doc) * signo,
+            iva: getMontoIvaVenta(doc) * signo,
+            total: getMontoTotal(doc) * signo,
+            esNotaCredito: esNotaCredito(doc),
+        };
+    });
+    const compras = (cacheCompras ? getDocumentosRcv(cacheCompras.data, "compras") : []).map((doc) => {
+        const signo = getSignoContableDte(doc);
+        return {
+            tipoDoc: getTipoDte(doc),
+            tipoCompra: texto(doc?.["Tipo Compra"]),
+            folio: texto(doc?.["Folio"]),
+            fecha: texto(doc?.["Fecha Docto"]),
+            rut: texto(doc?.["RUT Proveedor"]),
+            razonSocial: texto(doc?.["Razon Social"]),
+            exento: toNumber(doc?.["Monto Exento"]) * signo,
+            neto: getMontoNeto(doc) * signo,
+            ivaRecuperable: getIvaRecuperableCompra(doc) * signo,
+            ivaNoRecuperable: getIvaNoRecuperableCompra(doc) * signo,
+            ivaUsoComun: toNumber(doc?.["IVA uso Comun"]) * signo,
+            total: getMontoTotal(doc) * signo,
+            esNotaCredito: esNotaCredito(doc),
+        };
+    });
+    const suma = (lista) => Math.round(lista.reduce((a, b) => a + b, 0));
+    return {
+        empresa: empresaKey,
+        ano,
+        mes,
+        ventas,
+        compras,
+        totales: {
+            ivaDebito: suma(ventas.map((d) => d.iva)),
+            netoVentas: suma(ventas.map((d) => d.neto)),
+            ivaCredito: suma(compras.map((d) => d.ivaRecuperable)),
+            ivaNoRecuperable: suma(compras.map((d) => d.ivaNoRecuperable)),
+            ivaUsoComun: suma(compras.map((d) => d.ivaUsoComun)),
+            netoCompras: suma(compras.map((d) => d.neto)),
+        },
+        actualizado: {
+            ventas: cacheVentas?.updatedAt ?? null,
+            compras: cacheCompras?.updatedAt ?? null,
+        },
     };
 }
 //# sourceMappingURL=finanzas-dashboard.service.js.map

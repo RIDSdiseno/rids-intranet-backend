@@ -1,5 +1,10 @@
 import type { NivelAfinidadMercadoPublico } from "@prisma/client";
-export declare function calcularScoreMercadoPublico({ nombre, descripcion, items, montoEstimado, fechaCierre, }: {
+/** Puntos por región. Sin región o no reconocida → 0 (no premia ni castiga). */
+export declare function puntosUbicacionMercadoPublico(region?: string | null): {
+    puntos: number;
+    etiqueta: string | null;
+};
+export declare function calcularScoreMercadoPublico({ nombre, descripcion, items, montoEstimado, fechaCierre, region, }: {
     nombre?: string | null;
     descripcion?: string | null;
     items?: Array<{
@@ -9,10 +14,13 @@ export declare function calcularScoreMercadoPublico({ nombre, descripcion, items
     }>;
     montoEstimado?: number | null;
     fechaCierre?: Date | null;
+    /** RegionUnidad del comprador. */
+    region?: string | null;
 }): {
     score: number;
     scoreAfinidad: number;
     scoreComercial: number;
+    scoreUbicacion: number;
     tieneAfinidadTecnica: boolean;
     nivel: NivelAfinidadMercadoPublico;
     coincidencias: never[];
@@ -20,6 +28,7 @@ export declare function calcularScoreMercadoPublico({ nombre, descripcion, items
     score: number;
     scoreAfinidad: number;
     scoreComercial: number;
+    scoreUbicacion: number;
     tieneAfinidadTecnica: true;
     nivel: import("@prisma/client").$Enums.NivelAfinidadMercadoPublico;
     coincidencias: string[];

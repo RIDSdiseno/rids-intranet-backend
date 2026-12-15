@@ -6,6 +6,7 @@ import multer from "multer";
 
 import {
     getFinanzasDashboard,
+    getDetalleIvaFinanzas,
 } from "../../controllers/baseapi/baseapi-finanzas-dashboard.controller.js";
 
 import {
@@ -84,6 +85,20 @@ router.get(
     ),
 
     getFinanzasDashboard
+);
+
+/* Detalle de IVA de un mes (documentos del RCV en caché) */
+router.get(
+    "/iva/detalle",
+
+    auth(),
+
+    onlyRole(
+        "ADMINISTRACION",
+        "VENTAS"
+    ),
+
+    getDetalleIvaFinanzas
 );
 
 router.get(
