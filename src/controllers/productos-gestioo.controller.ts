@@ -162,13 +162,21 @@ function normalizarNombreProducto(value: string): string {
     return value.trim().replace(/\s+/g, " ");
 }
 
+// Para detectar duplicados: sin mayúsculas, tildes, signos ni espacios.
+// «Cargador | HP 19.5v» = «Cargador HP 19,5V»; «Laptop.» = «Laptop»; «16 Gb» = «16GB».
 function normalizarNombreComparacion(value: string): string {
     return value
-        .trim()
-        .replace(/\s+/g, " ")
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase();
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "");
+}
+
+function mensajeDuplicado(
+    producto: { id: number; nombre: string },
+    otro = false
+): string {
+    return `Ya existe ${otro ? "otro producto activo" : "un producto activo"} con ese nombre: «${producto.nombre}» (PROD-${producto.id}). Usa ese producto o cambia el nombre (por ejemplo, agrega el modelo).`;
 }
 
 const MAX_DESCRIPCION_PRODUCTO = 150;
@@ -301,9 +309,10 @@ export async function createProducto(req: Request, res: Response) {
         const productoDuplicado = await buscarProductoDuplicadoPorNombre(nombreLimpio);
 
         if (productoDuplicado) {
+            const mensaje = mensajeDuplicado(productoDuplicado);
             return res.status(409).json({
-                error: "Ya existe un producto activo con ese nombre.",
-                message: "Ya existe un producto activo con ese nombre.",
+                error: mensaje,
+                message: mensaje,
                 producto: productoDuplicado,
             });
         }
@@ -537,12 +546,21 @@ export async function updateProducto(req: Request, res: Response) {
             });
         }
 
-        const productoDuplicado = await buscarProductoDuplicadoPorNombre(nombreLimpio, id);
+        // Solo si el nombre cambia: así un duplicado antiguo se puede editar (precio, stock…)
+        // sin quedar bloqueado, y al renombrarlo sí se valida.
+        const nombreCambia =
+            normalizarNombreComparacion(nombreLimpio) !==
+            normalizarNombreComparacion(existe.nombre ?? "");
+
+        const productoDuplicado = nombreCambia
+            ? await buscarProductoDuplicadoPorNombre(nombreLimpio, id)
+            : undefined;
 
         if (productoDuplicado) {
+            const mensaje = mensajeDuplicado(productoDuplicado, true);
             return res.status(409).json({
-                error: "Ya existe otro producto activo con ese nombre.",
-                message: "Ya existe otro producto activo con ese nombre.",
+                error: mensaje,
+                message: mensaje,
                 producto: productoDuplicado,
             });
         }
