@@ -250,6 +250,7 @@ const MODELOS_SIN_AUDITORIA = new Set<string>([
   "EquipoAgenteEvento",
   "AgendaTecnico",
   "AgendaVisita",
+  "RefreshToken",
 ]);
 
 export const prisma = prismaBase.$extends({

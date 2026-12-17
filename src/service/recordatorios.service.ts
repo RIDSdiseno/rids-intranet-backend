@@ -7,6 +7,45 @@ import {
 
 import { prismaBase as prisma } from "../lib/prisma.js";
 
+/**
+ * Cancela los recordatorios automáticos PENDIENTES de uno o varios tickets,
+ * de TODOS los técnicos (no solo el asignado).
+ *
+ * Los avisos «Nuevo ticket recibido» y «Solicitante respondió» se crean para
+ * todos los técnicos activos; si solo se cancelaba el del asignado, el resto
+ * quedaba PENDIENTE para siempre (se acumularon ~9.600 en tickets cerrados).
+ *
+ * Se usa al responder al cliente, al cerrar/resolver (uno o masivo),
+ * al fusionar y al eliminar tickets.
+ */
+export async function cancelarRecordatoriosTicket(
+    ticketIds: number | number[]
+): Promise<number> {
+    const ids = (Array.isArray(ticketIds) ? ticketIds : [ticketIds]).filter(
+        (id) => Number.isInteger(id) && id > 0
+    );
+
+    if (ids.length === 0) return 0;
+
+    const ahora = new Date();
+
+    const { count } = await prisma.recordatorio.updateMany({
+        where: {
+            ticketId: { in: ids },
+            origen: OrigenRecordatorio.TICKET,
+            estado: EstadoRecordatorio.PENDIENTE,
+        },
+        data: {
+            estado: EstadoRecordatorio.CANCELADO,
+            canceladoAt: ahora,
+            leidoAt: ahora,
+            completadoAt: null,
+        },
+    });
+
+    return count;
+}
+
 interface SincronizarRecordatorioBitacoraParams {
     bitacoraId: number;
     tecnicoId: number;

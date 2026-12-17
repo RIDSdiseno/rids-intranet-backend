@@ -20,7 +20,7 @@ import { getSlaConfigFromDB } from "../../config/sla.config.js";
 import { uploadTicketAttachmentBuffer } from "../../config/ticket-attachments-storage.js";
 import { sendTicketPendingEmail } from "./tickets-sla/ticket-sla-alert-mailer.js";
 
-import { sincronizarRecordatorioTicket } from "../../service/recordatorios.service.js";
+import { sincronizarRecordatorioTicket, cancelarRecordatoriosTicket } from "../../service/recordatorios.service.js";
 
 
 import {
@@ -903,24 +903,14 @@ export async function replyTicketAsAgent(req: Request, res: Response) {
  * porque no son una respuesta real al solicitante.
  */
         if (!isInternal) {
-            const tecnicoDestino =
-                ticket.assigneeId ??
-                agentId ??
-                null;
-
-            if (tecnicoDestino) {
-                try {
-                    await sincronizarRecordatorioTicket({
-                        ticketId,
-                        tecnicoId: tecnicoDestino,
-                        recordatorioAt: null,
-                    });
-                } catch (err) {
-                    console.error(
-                        "⚠️ Error cancelando recordatorio automático al responder ticket:",
-                        err
-                    );
-                }
+            // Cancela los avisos del ticket de TODOS los técnicos (no solo el asignado).
+            try {
+                await cancelarRecordatoriosTicket(ticketId);
+            } catch (err) {
+                console.error(
+                    "⚠️ Error cancelando recordatorios automáticos al responder ticket:",
+                    err
+                );
             }
         }
 
@@ -1760,6 +1750,24 @@ export async function updateTicket(req: Request, res: Response) {
             }
         }
 
+        /*
+         * Al cerrar o resolver: cancelar los avisos del ticket de TODOS los técnicos
+         * («Nuevo ticket», «Solicitante respondió», «Revisar pendiente»).
+         */
+        if (
+            (status === TicketStatus.CLOSED || status === TicketStatus.RESOLVED) &&
+            status !== ticket.status
+        ) {
+            try {
+                await cancelarRecordatoriosTicket(ticketId);
+            } catch (err) {
+                console.error(
+                    "⚠️ Error cancelando recordatorios automáticos al cerrar ticket:",
+                    err
+                );
+            }
+        }
+
         const assigneeChanged =
             assigneeId !== undefined &&
             assigneeId !== ticket.assigneeId &&
@@ -2307,6 +2315,21 @@ export async function bulkUpdateTickets(req: Request, res: Response) {
             );
         }
 
+        /*
+ * Cierre/resolución masiva: cancelar los avisos de esos tickets
+ * de TODOS los técnicos.
+ */
+        if (status === TicketStatus.CLOSED || status === TicketStatus.RESOLVED) {
+            try {
+                await cancelarRecordatoriosTicket(ticketsBefore.map((t) => t.id));
+            } catch (err) {
+                console.error(
+                    "⚠️ Error cancelando recordatorios automáticos en cierre masivo:",
+                    err
+                );
+            }
+        }
+
         if (status) {
             bus.emit("ticket.bulk_status_changed", {
                 ticketIds,
@@ -2315,7 +2338,7 @@ export async function bulkUpdateTickets(req: Request, res: Response) {
         }
 
         bus.emit("ticket.updated", {
-            source: "bulk_update",
+            source: "bulk_merge",
             ticketIds,
             changes: {
                 status,
@@ -2414,8 +2437,18 @@ export async function bulkMergeTickets(req: Request, res: Response) {
 
         });
 
+        // Los tickets fusionados quedan CLOSED: cancelar sus avisos (todos los técnicos).
+        try {
+            await cancelarRecordatoriosTicket(otherTickets.map(Number));
+        } catch (err) {
+            console.error(
+                "⚠️ Error cancelando recordatorios automáticos al fusionar tickets:",
+                err
+            );
+        }
+
         bus.emit("ticket.updated", {
-            source: "bulk_merge",
+            source: "bulk_update",
             mainTicketId,
             ticketIds,
         });
@@ -2478,6 +2511,16 @@ export async function deleteTicket(req: Request, res: Response) {
                 lastActivityAt: new Date(),
             },
         });
+
+        // El ticket eliminado queda CLOSED: cancelar sus avisos (todos los técnicos).
+        try {
+            await cancelarRecordatoriosTicket(ticketId);
+        } catch (err) {
+            console.error(
+                "⚠️ Error cancelando recordatorios automáticos al eliminar ticket:",
+                err
+            );
+        }
 
         return res.json({
             ok: true,

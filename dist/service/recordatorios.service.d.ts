@@ -1,3 +1,15 @@
+/**
+ * Cancela los recordatorios automáticos PENDIENTES de uno o varios tickets,
+ * de TODOS los técnicos (no solo el asignado).
+ *
+ * Los avisos «Nuevo ticket recibido» y «Solicitante respondió» se crean para
+ * todos los técnicos activos; si solo se cancelaba el del asignado, el resto
+ * quedaba PENDIENTE para siempre (se acumularon ~9.600 en tickets cerrados).
+ *
+ * Se usa al responder al cliente, al cerrar/resolver (uno o masivo),
+ * al fusionar y al eliminar tickets.
+ */
+export declare function cancelarRecordatoriosTicket(ticketIds: number | number[]): Promise<number>;
 interface SincronizarRecordatorioBitacoraParams {
     bitacoraId: number;
     tecnicoId: number;
