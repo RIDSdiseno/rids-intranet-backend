@@ -158,13 +158,26 @@ function flattenAdicionalesRelacionForAudit(relaciones) {
 /* =========================
    EXTENSION GLOBAL AUTOMÁTICA
 ========================= */
+/* Modelos que NO se auditan: su historial ya vive en sus propias tablas
+   (TicketMessage/TicketEvent, EquipoAgenteEvento, AgendaVisita…) y copiarlos
+   a AuditLog solo ocupaba espacio. Decisión 17-12-2026. */
+const MODELOS_SIN_AUDITORIA = new Set([
+    "TicketMessage",
+    "TicketAttachment",
+    "TicketEvent",
+    "TicketSlaAlertLog",
+    "ProcessedInboundEmail",
+    "EquipoAgenteEvento",
+    "AgendaTecnico",
+    "AgendaVisita",
+]);
 export const prisma = prismaBase.$extends({
     query: {
         $allModels: {
             async create({ model, args, query }) {
                 const actorId = getCurrentUserId();
                 const result = await query(args);
-                if (!model || model === "AuditLog")
+                if (!model || model === "AuditLog" || MODELOS_SIN_AUDITORIA.has(model))
                     return result;
                 const r = result;
                 let auditChanges;
@@ -292,7 +305,7 @@ export const prisma = prismaBase.$extends({
             // --- Lógica similar para UPDATE, con enriquecimiento previo ---
             async update({ model, args, query }) {
                 const actorId = getCurrentUserId();
-                if (!model || model === "AuditLog") {
+                if (!model || model === "AuditLog" || MODELOS_SIN_AUDITORIA.has(model)) {
                     return query(args);
                 }
                 const delegate = prismaBase[model.charAt(0).toLowerCase() + model.slice(1)];
@@ -451,7 +464,7 @@ export const prisma = prismaBase.$extends({
             // --- NUEVO MÉTODO PARA DELETE, con lógica similar pero adaptada ---
             async delete({ model, args, query }) {
                 const actorId = getCurrentUserId();
-                if (!model || model === "AuditLog") {
+                if (!model || model === "AuditLog" || MODELOS_SIN_AUDITORIA.has(model)) {
                     return query(args);
                 }
                 if (model?.toLowerCase() === "solicitante") {

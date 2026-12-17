@@ -238,6 +238,20 @@ function flattenAdicionalesRelacionForAudit(
    EXTENSION GLOBAL AUTOMÁTICA
 ========================= */
 
+/* Modelos que NO se auditan: su historial ya vive en sus propias tablas
+   (TicketMessage/TicketEvent, EquipoAgenteEvento, AgendaVisita…) y copiarlos
+   a AuditLog solo ocupaba espacio. Decisión 17-12-2026. */
+const MODELOS_SIN_AUDITORIA = new Set<string>([
+  "TicketMessage",
+  "TicketAttachment",
+  "TicketEvent",
+  "TicketSlaAlertLog",
+  "ProcessedInboundEmail",
+  "EquipoAgenteEvento",
+  "AgendaTecnico",
+  "AgendaVisita",
+]);
+
 export const prisma = prismaBase.$extends({
   query: {
     $allModels: {
@@ -246,7 +260,7 @@ export const prisma = prismaBase.$extends({
         const actorId = getCurrentUserId();
         const result = await query(args);
 
-        if (!model || model === "AuditLog") return result;
+        if (!model || model === "AuditLog" || MODELOS_SIN_AUDITORIA.has(model)) return result;
 
         const r: any = result;
 
@@ -385,7 +399,7 @@ export const prisma = prismaBase.$extends({
 
         const actorId = getCurrentUserId();
 
-        if (!model || model === "AuditLog") {
+        if (!model || model === "AuditLog" || MODELOS_SIN_AUDITORIA.has(model)) {
           return query(args);
         }
 
@@ -594,7 +608,7 @@ export const prisma = prismaBase.$extends({
       async delete({ model, args, query }) {
         const actorId = getCurrentUserId();
 
-        if (!model || model === "AuditLog") {
+        if (!model || model === "AuditLog" || MODELOS_SIN_AUDITORIA.has(model)) {
           return query(args);
         }
 
