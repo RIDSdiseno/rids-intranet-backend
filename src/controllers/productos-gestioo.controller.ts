@@ -5,6 +5,12 @@ import type { Request, Response } from "express";
 import cloudinary from "../config/cloudinary.js";
 import { prismaBase as prisma } from "../lib/prisma.js";
 
+import {
+    revisarItem,
+    cuerpoRespuestaRevision,
+    verificarItemDesdeQuery,
+} from "../service/tipo-item-gestioo.service.js";
+
 /* ======================================
    HELPERS
 ====================================== */
@@ -279,6 +285,20 @@ export async function seedProductos(_req: Request, res: Response) {
 }
 
 /* ======================================
+   VERIFICAR TIPO (antes de guardar)
+   GET /productos-gestioo/verificar-tipo?nombre=&categoria=&id=
+====================================== */
+export async function verificarTipoProducto(req: Request, res: Response) {
+    try {
+        const revision = await verificarItemDesdeQuery("producto", req.query as Record<string, unknown>);
+        return res.json({ data: revision });
+    } catch (error) {
+        console.error("❌ Error al verificar tipo de producto:", error);
+        return res.status(500).json({ error: "Error al verificar el producto" });
+    }
+}
+
+/* ======================================
    CREATE PRODUCTO
 ====================================== */
 export async function createProducto(req: Request, res: Response) {
@@ -310,6 +330,7 @@ export async function createProducto(req: Request, res: Response) {
             imagen,
             serie,
             conIVA,
+            confirmarTipo,
         } = req.body;
 
         const nombreLimpio = normalizarNombreProducto(String(nombre ?? ""));
@@ -339,6 +360,19 @@ export async function createProducto(req: Request, res: Response) {
                 producto: productoDuplicado,
             });
         }
+
+        // Producto ↔ servicio: categoría de servicios, mismo nombre que un servicio,
+        // o nombre que parece de servicio (este último se puede confirmar con confirmarTipo).
+        const revisionTipo = await revisarItem({
+            tipo: "producto",
+            nombre: nombreLimpio,
+            categoria: categoriaLimpia,
+            validarNombre: true,
+            validarCategoria: true,
+            revisarSospecha: confirmarTipo !== true,
+        });
+        const rechazoTipo = cuerpoRespuestaRevision(revisionTipo);
+        if (rechazoTipo) return res.status(rechazoTipo.status).json(rechazoTipo.body);
 
         /*
  * Costo ingresado por el usuario.
@@ -587,6 +621,22 @@ export async function updateProducto(req: Request, res: Response) {
                 producto: productoDuplicado,
             });
         }
+
+        // Producto ↔ servicio: solo si cambia el nombre o la categoría.
+        const categoriaNueva = normalizarCategoria(categoria);
+        const revisionTipo = await revisarItem({
+            tipo: "producto",
+            nombre: nombreLimpio,
+            categoria: categoriaNueva,
+            validarNombre: nombreCambia,
+            validarCategoria:
+                !!categoriaNueva &&
+                normalizarNombreComparacion(categoriaNueva) !==
+                normalizarNombreComparacion(existe.categoria ?? ""),
+            revisarSospecha: false,
+        });
+        const rechazoTipo = cuerpoRespuestaRevision(revisionTipo);
+        if (rechazoTipo) return res.status(rechazoTipo.status).json(rechazoTipo.body);
 
         // COSTO REAL: priorizamos precioCosto, luego precio, luego lo que ya está en BD
         const costoReal =

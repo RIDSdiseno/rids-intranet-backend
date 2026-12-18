@@ -9,26 +9,43 @@ const PALABRAS_CLAVE: Array<{
 }> = [
 
         {
+            // Rubro principal RIDS (16-12): pesa más que la venta de equipos
             terminos: [
                 "soporte informatico",
                 "soporte informático",
                 "soporte ti",
+                "soporte computacional",
+                "soporte tecnico informatico",
+                "soporte a usuarios",
                 "mesa de ayuda",
                 "help desk",
                 "helpdesk",
+                "helpdesk",
+                // Sin «servicios informáticos»: es el nombre de la categoría UNSPSC 8111 y calzaba en todo ítem de esa familia
+                "asistencia tecnica informatica",
+                "outsourcing informatico",
+                "outsourcing ti",
             ],
-            puntos: 25,
+            puntos: 40,
         },
 
         {
+            // Rubro principal RIDS (16-12)
             terminos: [
                 "mantencion computadores",
                 "mantención computadores",
                 "mantenimiento computadores",
+                "mantencion de computadores",
+                "mantenimiento de computadores",
+                "mantencion de equipos computacionales",
+                "mantenimiento de equipos computacionales",
+                "mantencion de equipos informaticos",
+                "mantenimiento de equipos informaticos",
+                "mantencion informatica",
                 "mantenimiento informatico",
                 "mantenimiento informático",
             ],
-            puntos: 20,
+            puntos: 30,
         },
 
         {
@@ -56,16 +73,19 @@ const PALABRAS_CLAVE: Array<{
                 "equipo nas",
                 "servidor nas",
                 "storage nas",
-                "nas",
             ],
             puntos: 15,
         },
 
         {
+            // Sin «red»/«redes» sueltos: calzaban con agua potable, salud, redes húmedas, etc.
             terminos: [
-                "redes",
-                "red",
                 "red de datos",
+                "puntos de red",
+                "punto de red",
+                "cableado de red",
+                "red de comunicaciones",
+                "redes de comunicaciones",
                 "redes de datos",
                 "red lan",
                 "red wifi",
@@ -73,12 +93,35 @@ const PALABRAS_CLAVE: Array<{
                 "red informática",
                 "redes informáticas",
                 "red computacional",
+                "sd-wan",
+                "sdwan",
                 "switch",
+                "switches",
                 "router",
+                "routers",
                 "wifi",
                 "cableado estructurado",
+                // Instalación y materiales de red (16-12): sin «instalación de redes» suelto (redes de agua, gas…)
+                "instalacion de red de datos",
+                "instalacion de puntos de red",
+                "red estructurada",
+                "cableado utp",
+                "cable utp",
+                "patch panel",
+                "patch cord",
+                "rj45",
+                "rack de comunicaciones",
+                "rack de red",
+                "gabinete de comunicaciones",
+                "access point",
+                "access points",
+                "puntos de acceso inalambrico",
+                "materiales de red",
+                "insumos de red",
+                "equipos de red",
+                "equipamiento de red",
             ],
-            puntos: 15,
+            puntos: 25,
         },
 
         {
@@ -86,7 +129,11 @@ const PALABRAS_CLAVE: Array<{
                 "microsoft 365",
                 "office 365",
                 "licencias microsoft",
-                "licenciamiento",
+                "licenciamiento microsoft",
+                "licencias office",
+                "licencias de office",
+                "licencias windows",
+                "licencias de windows",
             ],
             puntos: 15,
         },
@@ -98,8 +145,50 @@ const PALABRAS_CLAVE: Array<{
                 "antivirus",
                 "seguridad informatica",
                 "seguridad informática",
+                "seguridad perimetral",
             ],
             puntos: 20,
+        },
+
+        {
+            // Rubro RIDS (16-12): fibra óptica y telecomunicaciones
+            terminos: [
+                "fibra optica",
+                "telecomunicaciones",
+                "enlace de datos",
+                "enlace dedicado",
+                "telefonia ip",
+                "central telefonica",
+            ],
+            puntos: 15,
+        },
+
+        {
+            // Rubro RIDS (16-12): control de asistencia / biométricos
+            terminos: [
+                "control de asistencia",
+                "reloj control",
+                "relojes control",
+                "biometrico",
+                "biometricos",
+                "biometrica",
+                "biometricas",
+                "control de acceso",
+            ],
+            puntos: 15,
+        },
+
+        {
+            // Rubro RIDS (16-12): cámaras / CCTV
+            terminos: [
+                "cctv",
+                "videovigilancia",
+                "video vigilancia",
+                "camaras de seguridad",
+                "camaras ip",
+                "camara ip",
+            ],
+            puntos: 15,
         },
 
         {
@@ -129,6 +218,68 @@ function normalizar(
         .toLowerCase();
 }
 
+/*
+ * Frases que se quitan del texto antes de buscar palabras clave:
+ * usan «red» u otras palabras TI en otro sentido (16-12, decisión de Lel).
+ */
+const FRASES_IGNORADAS = [
+    "red de salud",
+    "red hospitalaria",
+    "red asistencial",
+    "red de urgencia",
+    "red de alcantarillado",
+    "red alcantarillado",
+    "alcantarillado",
+    "red de agua",
+    "agua potable",
+    "redes humedas",
+    "red humeda",
+    "redes secas",
+    "red seca",
+    "red electrica",
+    "redes electricas",
+    "red vial",
+    "red de gas",
+    "red de frio",
+    "red de incendio",
+    "red hat",
+    "sla_pc",
+    // Nombre del segmento UNSPSC 43 que viene en la categoría de todos los ítems TI:
+    // sin esto, «telecomunicaciones» sumaba +15 a cualquier computador o software.
+    "telecomunicaciones y radiodifusion",
+    // Lo mismo en la familia 8311 («Servicios básicos y de información pública / Telecomunicaciones / …»),
+    // que Mercado Público usa también para mesas de ayuda y otros servicios.
+    "informacion publica / telecomunicaciones",
+];
+
+function quitarFrasesIgnoradas(texto: string): string {
+    let t = texto;
+    for (const frase of FRASES_IGNORADAS) t = t.split(frase).join(" ");
+    return t;
+}
+
+/*
+ * Categorías UNSPSC (4 primeros dígitos de CodigoCategoria) del rubro RIDS.
+ * Si la licitación trae ítems con categoría y NINGUNO está aquí, no suma afinidad.
+ * 4321 equipos informáticos · 4322 redes/comunicaciones · 4323 software · 4320/4319 componentes y comunicación
+ * 8111 servicios informáticos · 8116 servicios TI / telecom · 8311 telecomunicaciones · 4617 seguridad (CCTV, control de acceso)
+ */
+const FAMILIAS_TI = ["4319", "4320", "4321", "4322", "4323", "8111", "8116", "8311", "4617"];
+
+/*
+ * Familias donde el nombre NO rescata la licitación aunque mencione un término TI
+ * (ej. «traducción de documentos … en materia de ciberseguridad»).
+ * 8210 publicidad · 8211 escritura, edición y traducción.
+ */
+const FAMILIAS_SIN_RESCATE_POR_NOMBRE = ["8210", "8211"];
+
+/** 2612 (alambres y cables) solo cuenta si el texto habla de fibra óptica. */
+function categoriaEsTi(codigo: string, texto: string): boolean {
+    const familia = codigo.replace(/\D/g, "").slice(0, 4);
+    if (FAMILIAS_TI.includes(familia)) return true;
+    if (familia === "2612" && texto.includes("fibra optica")) return true;
+    return false;
+}
 
 function escaparRegex(
     value: string
@@ -275,6 +426,8 @@ export function calcularScoreMercadoPublico({
         nombre?: string | null;
         descripcion?: string | null;
         categoria?: string | null;
+        /** CodigoCategoria UNSPSC del ítem (ej. «43211500»). */
+        codigoCategoria?: string | null;
     }>;
 
     montoEstimado?: number | null;
@@ -305,6 +458,10 @@ export function calcularScoreMercadoPublico({
                 .filter(Boolean)
                 .join(" ")
         );
+
+    // Sin las frases que usan «red» (u otras) en otro sentido: alcantarillado, red de salud, Red Hat…
+    const textoBusqueda =
+        quitarFrasesIgnoradas(texto);
 
 
     /*
@@ -337,7 +494,7 @@ export function calcularScoreMercadoPublico({
                     termino
                 ) =>
                     contieneTermino(
-                        texto,
+                        textoBusqueda,
                         termino
                     )
             );
@@ -356,14 +513,32 @@ export function calcularScoreMercadoPublico({
         }
     }
 
-
     /*
-     * Una licitación sin ninguna señal TI
-     * no puede convertirse en oportunidad
-     * solo por monto o plazo.
-     */
+ * Categoría de los ítems (solo con detalle; el prefiltro no trae ítems):
+ * si hay códigos UNSPSC y ninguno es del rubro, no hay afinidad aunque haya palabras clave.
+ */
+    const codigosCategoria = (items ?? [])
+        .map((i) => String(i.codigoCategoria ?? "").trim())
+        .filter(Boolean);
+
+    // Si la palabra clave está en el NOMBRE de la licitación, una categoría mal elegida
+    // por el comprador (ej. computadores en 7317) no la descarta.
+    const nombreBusqueda = quitarFrasesIgnoradas(normalizar(nombre ?? ""));
+    const nombreConTermino =
+        !codigosCategoria.some((c) =>
+            FAMILIAS_SIN_RESCATE_POR_NOMBRE.includes(c.replace(/\D/g, "").slice(0, 4))
+        ) &&
+        PALABRAS_CLAVE.some((g) =>
+            g.terminos.some((t) => contieneTermino(nombreBusqueda, t))
+        );
+
+    const categoriaFueraDeRubro =
+        codigosCategoria.length > 0 &&
+        !nombreConTermino &&
+        !codigosCategoria.some((c) => categoriaEsTi(c, textoBusqueda));
+
     const tieneAfinidadTecnica =
-        scoreAfinidad > 0;
+        scoreAfinidad > 0 && !categoriaFueraDeRubro;
 
 
     if (

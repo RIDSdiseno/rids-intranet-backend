@@ -29,7 +29,7 @@ function texto(v: unknown): string | null {
 }
 
 /** Ítems desde el detalle guardado (mismo mapeo que la sincronización). */
-function itemsDesdeRaw(raw: unknown): Array<{ nombre: string | null; descripcion: string | null; categoria: string | null }> {
+function itemsDesdeRaw(raw: unknown): Array<{ nombre: string | null; descripcion: string | null; categoria: string | null; codigoCategoria: string | null }> {
     if (!raw || typeof raw !== "object") return [];
     const listado = (raw as { Items?: { Listado?: unknown } }).Items?.Listado;
     if (!Array.isArray(listado)) return [];
@@ -39,6 +39,7 @@ function itemsDesdeRaw(raw: unknown): Array<{ nombre: string | null; descripcion
             nombre: texto(o.NombreProducto),
             descripcion: texto(o.Descripcion),
             categoria: texto(o.Categoria),
+            codigoCategoria: o.CodigoCategoria != null ? String(o.CodigoCategoria) : null,
         };
     });
 }

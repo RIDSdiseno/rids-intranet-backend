@@ -2,12 +2,13 @@
 import { Router } from "express";
 import { requireAuth, soloLecturaCliente } from "../middlewares/auth.js";
 import {
-    createServicio,
-    getServicios,
-    getServicioById,
-    updateServicio,
-    deleteServicio,
-    cambiarEstadoServicio,
+   createServicio,
+   getServicios,
+   getServicioById,
+   updateServicio,
+   deleteServicio,
+   cambiarEstadoServicio,
+   verificarTipoServicio,
 } from "../controllers/servicios-gestioo.controller.js";
 
 const serviciosGestiooRouter = Router();
@@ -28,6 +29,7 @@ serviciosGestiooRouter.use(soloLecturaCliente);
 ============================ */
 serviciosGestiooRouter.post("/", createServicio);
 serviciosGestiooRouter.get("/", getServicios);
+serviciosGestiooRouter.get("/verificar-tipo", verificarTipoServicio);
 serviciosGestiooRouter.get("/:id", getServicioById);
 serviciosGestiooRouter.put("/:id", updateServicio);
 serviciosGestiooRouter.patch("/:id/activo", cambiarEstadoServicio);

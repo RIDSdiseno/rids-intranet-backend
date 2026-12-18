@@ -459,6 +459,11 @@ export async function sincronizarOportunidadesMercadoPublico() {
                         textoONull(
                             item.Categoria
                         ),
+
+                    codigoCategoria:
+                        item.CodigoCategoria != null
+                            ? String(item.CodigoCategoria)
+                            : null,
                 })
             );
 

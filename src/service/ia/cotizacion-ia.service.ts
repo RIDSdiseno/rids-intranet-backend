@@ -37,6 +37,8 @@ export type AlternativaIa = {
     sku: string | null;
     imagen: string | null;
     tieneIVA: boolean;
+    /** true si la IA indicó que cumple lo pedido (para agrupar el selector). */
+    cumple?: boolean;
 };
 
 export type ItemPropuestoIa = {
@@ -64,6 +66,10 @@ export type ItemPropuestoIa = {
     clave: string | null;
     /** Rango de precio pedido para esta línea, en CLP (null si no se indicó). */
     rango: { min: number | null; max: number | null } | null;
+    /** true si el técnico indicó con o sin IVA (para esta línea o para toda la cotización). */
+    ivaIndicado: boolean;
+    /** Descuento en pesos por unidad («$10.000 de descuento por equipo»); se convierte a % al agregar. */
+    descuentoMontoUnitario: number | null;
     /** Candidatos del catálogo para esta línea, para cambiar la elección en la vista previa. */
     alternativas: AlternativaIa[];
 };
@@ -71,6 +77,8 @@ export type ItemPropuestoIa = {
 export type ResultadoCotizacionIa = {
     items: ItemPropuestoIa[];
     descuentoGeneralPorcentaje: number | null;
+    /** Descuento general en pesos («$20.000 de descuento en total»); se convierte a % al agregar. */
+    descuentoGeneralMonto: number | null;
     observaciones: string;
     /** Cliente tal como lo escribió el técnico (nombre). Vacío si no lo indicó. */
     cliente: string;
@@ -80,6 +88,8 @@ export type ResultadoCotizacionIa = {
     moneda: "CLP" | "USD" | null;
     /** Tasa del dólar SOLO si el técnico la escribió. */
     tasaCambio: number | null;
+    /** Categorías de productos del catálogo (para crear un producto desde la vista previa). */
+    categorias: string[];
 };
 
 /* =========================================================
@@ -233,6 +243,9 @@ type LineaIa = {
     precioMinimo: number | null;
     precioMaximo: number | null;
     monedaRango: string | null;
+    conIVA: boolean | null;
+    descuentoMonto: number | null;
+    descuentoMontoPor: string | null;
 };
 
 const ESQUEMA_LINEAS = {
@@ -240,7 +253,10 @@ const ESQUEMA_LINEAS = {
     schema: {
         type: "object",
         additionalProperties: false,
-        required: ["lineas", "descuentoGeneralPorcentaje", "observaciones", "cliente", "moneda", "tasaCambio"],
+        required: [
+            "lineas", "descuentoGeneralPorcentaje", "descuentoGeneralMonto", "ivaGeneral",
+            "observaciones", "cliente", "moneda", "tasaCambio",
+        ],
         properties: {
             lineas: {
                 type: "array",
@@ -250,6 +266,7 @@ const ESQUEMA_LINEAS = {
                     required: [
                         "tipo", "pedido", "busqueda", "cantidad", "precioUnitario", "descuentoPorcentaje",
                         "precioMinimo", "precioMaximo", "monedaRango",
+                        "conIVA", "descuentoMonto", "descuentoMontoPor",
                     ],
                     properties: {
                         tipo: { type: "string", enum: ["PRODUCTO", "SERVICIO"] },
@@ -273,6 +290,19 @@ const ESQUEMA_LINEAS = {
                             enum: ["CLP", "USD", null],
                             description: "Moneda del rango: USD si el límite está en dólares; CLP si está en pesos; null si no hay rango.",
                         },
+                        conIVA: {
+                            type: ["boolean", "null"],
+                            description: "false si el técnico dice que ESTA línea va sin IVA o exenta; true si dice que va con IVA / más IVA; null si no lo dice para esta línea.",
+                        },
+                        descuentoMonto: {
+                            type: ["number", "null"],
+                            description: "Descuento en PESOS para esta línea («$10.000 de descuento por equipo» → 10000); null si no hay o si es en %.",
+                        },
+                        descuentoMontoPor: {
+                            type: ["string", "null"],
+                            enum: ["UNIDAD", "LINEA", null],
+                            description: "UNIDAD si el descuento en pesos es por cada unidad («por equipo», «c/u», «cada uno»); LINEA si es por el total de la línea; null si no hay descuento en pesos.",
+                        },
                         descuentoPorcentaje: {
                             type: ["number", "null"],
                             description: "Descuento en % SOLO si el técnico lo indicó para esta línea; si no, null.",
@@ -283,6 +313,14 @@ const ESQUEMA_LINEAS = {
             descuentoGeneralPorcentaje: {
                 type: ["number", "null"],
                 description: "Descuento en % sobre toda la cotización SOLO si el técnico lo indicó; si no, null.",
+            },
+            descuentoGeneralMonto: {
+                type: ["number", "null"],
+                description: "Descuento en PESOS sobre toda la cotización («$20.000 de descuento en total»); null si no hay o si es en %.",
+            },
+            ivaGeneral: {
+                type: ["boolean", "null"],
+                description: "false si dice que TODA la cotización va sin IVA / exenta; true si dice que todo va con IVA / más IVA; null si no lo dice.",
             },
             observaciones: {
                 type: "string",
@@ -368,6 +406,21 @@ const RE_RUT = /\b(\d{1,2}\.?\d{3}\.?\d{3}-[\dkK])\b/;
 function rutEnTexto(texto: string): string | null {
     const m = texto.match(RE_RUT);
     return m?.[1] ? m[1].replace(/\./g, "").toUpperCase() : null;
+}
+
+function textoIndicaSinIva(texto: string) {
+    return /sin\s+iva|exent|no\s+afect|libre\s+de\s+iva/i.test(texto);
+}
+
+function textoIndicaConIva(texto: string) {
+    return /(con|m[aá]s|\+)\s*iva|iva\s+incluido|afecto\s+a\s+iva/i.test(texto);
+}
+
+/** IVA indicado validado contra el texto: false solo si el texto dice «sin IVA/exento», true solo si dice «con/más IVA». */
+function ivaValidado(valor: boolean | null | undefined, texto: string): boolean | null {
+    if (valor === false && textoIndicaSinIva(texto)) return false;
+    if (valor === true && textoIndicaConIva(texto)) return true;
+    return null;
 }
 
 function textoIndicaRango(texto: string) {
@@ -472,6 +525,8 @@ export async function armarCotizacionIA(params: {
     const paso1 = await iaJson<{
         lineas: LineaIa[];
         descuentoGeneralPorcentaje: number | null;
+        descuentoGeneralMonto: number | null;
+        ivaGeneral: boolean | null;
         observaciones: string;
         cliente: string;
         moneda: string | null;
@@ -493,6 +548,8 @@ export async function armarCotizacionIA(params: {
                     "Cantidad mínima 1. No inventes ítems que el técnico no pidió.",
                     "Precio y descuento: SOLO si el técnico los escribió; si no, null. Interpreta montos chilenos («300 mil» = 300000, «$1.200.000» = 1200000).",
                     "Un límite («menor a», «hasta», «máximo», «más de», «entre … y …», «presupuesto») NO es un precio: va en precioMinimo/precioMaximo y precioUnitario queda null.",
+                    "Descuento en % → descuentoPorcentaje / descuentoGeneralPorcentaje; descuento en pesos → descuentoMonto (con descuentoMontoPor) / descuentoGeneralMonto. Nunca ambos para lo mismo.",
+                    "IVA: «sin IVA», «exento», «no afecto» → false; «con IVA», «más IVA», «+ IVA» → true. Si es para todo, usa ivaGeneral; si es para una línea, conIVA de esa línea.",
                     "Un descuento que aplica a todo va en descuentoGeneralPorcentaje, no repetido por línea.",
                     "Si indica el cliente (empresa o persona), ponlo en cliente y no en observaciones. Moneda y tasa del dólar solo si las indica.",
                 ].join(" "),
@@ -522,6 +579,13 @@ export async function armarCotizacionIA(params: {
                 cantidad: Math.max(1, Math.min(9_999, Math.round(numeroValido(l.cantidad, 1, 9_999) ?? 1))),
                 precioUnitario,
                 descuentoPorcentaje: hayDescuento ? numeroValido(l.descuentoPorcentaje, 0.01, 100) : null,
+                conIVA: ivaValidado(l.conIVA, indicaciones),
+                // Descuento en pesos: solo si el texto habla de descuento y de montos; el % tiene prioridad.
+                descuentoMonto:
+                    hayDescuento && hayPrecio && !(numeroValido(l.descuentoPorcentaje, 0.01, 100))
+                        ? numeroValido(l.descuentoMonto, 1, 10_000_000_000)
+                        : null,
+                descuentoMontoPor: l.descuentoMontoPor === "LINEA" ? ("LINEA" as const) : ("UNIDAD" as const),
                 rangoOriginal:
                     min !== null || max !== null
                         ? { min, max, moneda: l.monedaRango === "USD" && textoIndicaDolares(indicaciones) ? ("USD" as const) : ("CLP" as const) }
@@ -545,12 +609,17 @@ export async function armarCotizacionIA(params: {
         return {
             items: [],
             descuentoGeneralPorcentaje: null,
+            descuentoGeneralMonto: null,
             observaciones: String(paso1.observaciones ?? "").trim(),
             ...datosCotizacion,
+            categorias: [],
         };
     }
 
     /* ---------- Paso 2 ---------- */
+    const ivaGeneral = ivaValidado(paso1.ivaGeneral, indicaciones);
+    const descuentoGeneralPct = hayDescuento ? numeroValido(paso1.descuentoGeneralPorcentaje, 0.01, 100) : null;
+
     const catalogo = await cargarCatalogo();
 
     // Rangos en USD → CLP con la tasa escrita o, si no, el dólar del día.
@@ -605,6 +674,10 @@ export async function armarCotizacionIA(params: {
                             "Para cada línea indica TODOS los candidatos del catálogo que cumplen lo pedido (marca, modelo, características mínimas).",
                             "Usa solo claves de la lista de esa línea. Si ninguno calza (otro modelo, otro tipo de equipo o servicio, no cumple un mínimo), deja la lista vacía.",
                             "Es preferible una lista vacía a un ítem equivocado. Responde una entrada por línea.",
+                            "Una característica exigida (generación, RAM, almacenamiento, pantalla, potencia, etc.) solo cuenta si aparece ESCRITA en el nombre o el detalle del candidato.",
+                            "Puedes deducirla de un código escrito (i5-1035G1 → 10.ª generación; i7-8650U → 8.ª), pero NO de tu conocimiento del modelo comercial (EliteBook 840 G5, ProBook 640 G2): si el dato no está escrito, ese candidato NO cumple.",
+                            "«Mínimo X», «X o superior», «al menos X» significan X o más: un i7 o i9 cumple «mínimo i5»; 16 GB cumple «mínimo 8 GB»; 512 GB cumple «mínimo 256 GB»; 11.ª generación cumple «mínimo 10.ª».",
+                            "Si el pedido dice solo «i5» u «8 GB» sin «mínimo», se pide exactamente eso.",
                         ].join(" "),
                     },
                     { role: "user", content: anonimizarTexto(bloque) },
@@ -628,12 +701,15 @@ export async function armarCotizacionIA(params: {
         const alternativas = (candidatosPorLinea[i] ?? [])
             .map((c) => desdeCatalogo(c.clave, catalogo))
             .filter((a): a is AlternativaIa => a !== null)
+            .map((a) => ({ ...a, cumple: validas.has(a.clave) }))
             .sort((a, b) => Number(validas.has(b.clave)) - Number(validas.has(a.clave)) || ordenPrecio(a.precio) - ordenPrecio(b.precio));
 
         // Desempate (decisión de Lel): entre las que cumplen, la más barata.
         const clave = alternativas.find((a) => validas.has(a.clave))?.clave ?? null;
 
         const rango = rangos[i] ?? null;
+        // IVA indicado: el de la línea manda sobre el general; si no hay, la regla de siempre (productos con, servicios sin).
+        const ivaLinea = l.conIVA ?? ivaGeneral;
         const textoRango = rango
             ? [rango.min !== null ? `desde $${Math.round(rango.min).toLocaleString("es-CL")}` : "", rango.max !== null ? `hasta $${Math.round(rango.max).toLocaleString("es-CL")}` : ""]
                 .filter(Boolean)
@@ -655,17 +731,25 @@ export async function armarCotizacionIA(params: {
             precioIndicado: l.precioUnitario !== null,
             alternativas,
             rango,
+            ivaIndicado: ivaLinea !== null,
+            descuentoMontoUnitario:
+                l.descuentoMonto === null
+                    ? null
+                    : redondear(l.descuentoMontoPor === "LINEA" ? l.descuentoMonto / l.cantidad : l.descuentoMonto),
         };
 
         const elegida = clave ? alternativas.find((a) => a.clave === clave) : undefined;
 
         if (elegida) {
+            const { cumple, ...datosElegida } = elegida;
+            void cumple; // solo es para el selector
             return {
                 ...base,
-                ...elegida,
+                ...datosElegida,
                 origen: "CATALOGO",
                 // El precio escrito por el técnico reemplaza al del catálogo.
                 precio: l.precioUnitario ?? elegida.precio,
+                tieneIVA: ivaLinea ?? elegida.tieneIVA,
             };
         }
 
@@ -684,14 +768,26 @@ export async function armarCotizacionIA(params: {
             porcGanancia: null,
             sku: null,
             imagen: null,
-            tieneIVA: l.tipo === "PRODUCTO",
+            tieneIVA: ivaLinea ?? l.tipo === "PRODUCTO",
         };
     });
 
     return {
         items,
-        descuentoGeneralPorcentaje: hayDescuento ? numeroValido(paso1.descuentoGeneralPorcentaje, 0.01, 100) : null,
+        descuentoGeneralPorcentaje: descuentoGeneralPct,
+        // Descuento general en pesos: solo si no hay uno en %, y el texto habla de descuento y de montos.
+        descuentoGeneralMonto:
+            descuentoGeneralPct === null && hayDescuento && hayPrecio
+                ? numeroValido(paso1.descuentoGeneralMonto, 1, 10_000_000_000)
+                : null,
         observaciones: String(paso1.observaciones ?? "").trim().slice(0, 500),
         ...datosCotizacion,
+        categorias: Array.from(
+            new Set(
+                Array.from(catalogo.productos.values())
+                    .map((p) => String(p.categoria ?? "").trim())
+                    .filter(Boolean)
+            )
+        ).sort((a, b) => a.localeCompare(b, "es")),
     };
 }

@@ -1,6 +1,13 @@
 import type { Request, Response } from "express";
 import { prismaBase as prisma } from "../lib/prisma.js";
 
+import {
+  revisarItem,
+  cuerpoRespuestaRevision,
+  verificarItemDesdeQuery,
+  claveNombre,
+} from "../service/tipo-item-gestioo.service.js";
+
 // Categoría real: sin espacios de más. Vacía o «Sin categoría» → null.
 function normalizarCategoria(value: unknown): string | null {
   const limpia = String(value ?? "").trim().replace(/\s+/g, " ");
@@ -53,6 +60,18 @@ export async function getServicioById(req: Request, res: Response) {
   });
 }
 
+//  Verificar tipo antes de guardar
+//  GET /servicios-gestioo/verificar-tipo?nombre=&categoria=&id=
+export async function verificarTipoServicio(req: Request, res: Response) {
+  try {
+    const revision = await verificarItemDesdeQuery("servicio", req.query as Record<string, unknown>);
+    return res.json({ data: revision });
+  } catch (error) {
+    console.error("❌ Error al verificar tipo de servicio:", error);
+    return res.status(500).json({ error: "Error al verificar el servicio" });
+  }
+}
+
 //  Crear servicio
 export async function createServicio(req: Request, res: Response) {
   try {
@@ -63,6 +82,7 @@ export async function createServicio(req: Request, res: Response) {
       categoria,
       duracionHoras,
       entidadId,
+      confirmarTipo,
     } = req.body;
 
     if (!nombre || nombre.trim() === "") {
@@ -74,6 +94,19 @@ export async function createServicio(req: Request, res: Response) {
     if (!categoriaLimpia) {
       return res.status(400).json({ error: "La categoría es obligatoria" });
     }
+
+    // Servicio ↔ producto: categoría que no es de servicios, mismo nombre que un producto,
+    // o nombre que parece de producto (este último se puede confirmar con confirmarTipo).
+    const revisionTipo = await revisarItem({
+      tipo: "servicio",
+      nombre: nombre.trim(),
+      categoria: categoriaLimpia,
+      validarNombre: true,
+      validarCategoria: true,
+      revisarSospecha: confirmarTipo !== true,
+    });
+    const rechazoTipo = cuerpoRespuestaRevision(revisionTipo);
+    if (rechazoTipo) return res.status(rechazoTipo.status).json(rechazoTipo.body);
 
     const nuevoServicio = await prisma.servicioGestioo.create({
       data: {
@@ -137,6 +170,20 @@ export async function updateServicio(req: Request, res: Response) {
     if (!nombre || nombre.trim() === "") {
       return res.status(400).json({ error: "El nombre es obligatorio" });
     }
+
+    // Servicio ↔ producto: solo si cambia el nombre o la categoría.
+    const categoriaNueva = normalizarCategoria(categoria);
+    const revisionTipo = await revisarItem({
+      tipo: "servicio",
+      nombre: nombre.trim(),
+      categoria: categoriaNueva,
+      validarNombre: claveNombre(nombre) !== claveNombre(existe.nombre),
+      validarCategoria:
+        !!categoriaNueva && claveNombre(categoriaNueva) !== claveNombre(existe.categoria),
+      revisarSospecha: false,
+    });
+    const rechazoTipo = cuerpoRespuestaRevision(revisionTipo);
+    if (rechazoTipo) return res.status(rechazoTipo.status).json(rechazoTipo.body);
 
     const servicioActualizado = await prisma.servicioGestioo.update({
       where: { id },
