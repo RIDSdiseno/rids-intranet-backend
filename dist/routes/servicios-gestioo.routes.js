@@ -1,7 +1,7 @@
 // src/routes/servicios-gestioo.routes.ts
 import { Router } from "express";
 import { requireAuth, soloLecturaCliente } from "../middlewares/auth.js";
-import { createServicio, getServicios, getServicioById, updateServicio, deleteServicio, } from "../controllers/servicios-gestioo.controller.js";
+import { createServicio, getServicios, getServicioById, updateServicio, deleteServicio, cambiarEstadoServicio, } from "../controllers/servicios-gestioo.controller.js";
 const serviciosGestiooRouter = Router();
 /* Catálogo: antes sin autenticación. Exige sesión; CLIENTE solo lectura */
 serviciosGestiooRouter.use(requireAuth);
@@ -19,6 +19,7 @@ serviciosGestiooRouter.post("/", createServicio);
 serviciosGestiooRouter.get("/", getServicios);
 serviciosGestiooRouter.get("/:id", getServicioById);
 serviciosGestiooRouter.put("/:id", updateServicio);
+serviciosGestiooRouter.patch("/:id/activo", cambiarEstadoServicio);
 serviciosGestiooRouter.delete("/:id", deleteServicio);
 export default serviciosGestiooRouter;
 //# sourceMappingURL=servicios-gestioo.routes.js.map

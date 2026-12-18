@@ -2,7 +2,7 @@
 import { Router } from "express";
 import { requireAuth, soloLecturaCliente } from "../middlewares/auth.js";
 import { onlyRole } from "../middlewares/roles.js";
-import { seedProductos, createProducto, getProductos, getProductoById, updateProducto, deleteProducto, } from "../controllers/productos-gestioo.controller.js";
+import { seedProductos, createProducto, getProductos, getProductoById, updateProducto, deleteProducto, cambiarEstadoProducto } from "../controllers/productos-gestioo.controller.js";
 const productosGestiooRouter = Router();
 /* Catálogo: antes sin autenticación. Exige sesión; CLIENTE solo lectura */
 productosGestiooRouter.use(requireAuth);
@@ -19,6 +19,7 @@ productosGestiooRouter.post("/", createProducto);
 productosGestiooRouter.get("/", getProductos);
 productosGestiooRouter.get("/:id", getProductoById);
 productosGestiooRouter.put("/:id", updateProducto);
+productosGestiooRouter.patch("/:id/activo", cambiarEstadoProducto);
 productosGestiooRouter.delete("/:id", deleteProducto);
 export default productosGestiooRouter;
 //# sourceMappingURL=productos-gestioo.routes.js.map

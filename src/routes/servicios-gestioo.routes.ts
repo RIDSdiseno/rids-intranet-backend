@@ -7,6 +7,7 @@ import {
     getServicioById,
     updateServicio,
     deleteServicio,
+    cambiarEstadoServicio,
 } from "../controllers/servicios-gestioo.controller.js";
 
 const serviciosGestiooRouter = Router();
@@ -29,6 +30,7 @@ serviciosGestiooRouter.post("/", createServicio);
 serviciosGestiooRouter.get("/", getServicios);
 serviciosGestiooRouter.get("/:id", getServicioById);
 serviciosGestiooRouter.put("/:id", updateServicio);
+serviciosGestiooRouter.patch("/:id/activo", cambiarEstadoServicio);
 serviciosGestiooRouter.delete("/:id", deleteServicio);
 
 export default serviciosGestiooRouter;

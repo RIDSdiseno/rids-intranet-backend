@@ -9,6 +9,7 @@ import {
    getProductoById,
    updateProducto,
    deleteProducto,
+   cambiarEstadoProducto
 } from "../controllers/productos-gestioo.controller.js";
 
 const productosGestiooRouter = Router();
@@ -30,6 +31,7 @@ productosGestiooRouter.post("/", createProducto);
 productosGestiooRouter.get("/", getProductos);
 productosGestiooRouter.get("/:id", getProductoById);
 productosGestiooRouter.put("/:id", updateProducto);
+productosGestiooRouter.patch("/:id/activo", cambiarEstadoProducto);
 productosGestiooRouter.delete("/:id", deleteProducto);
 
 export default productosGestiooRouter;

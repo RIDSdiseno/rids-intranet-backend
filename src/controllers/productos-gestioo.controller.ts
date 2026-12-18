@@ -162,6 +162,20 @@ function normalizarNombreProducto(value: string): string {
     return value.trim().replace(/\s+/g, " ");
 }
 
+// Categoría real: sin espacios de más. Vacía o «Sin categoría» (texto que antes
+// se guardaba por defecto) se trata como «sin categoría» → null.
+function normalizarCategoria(value: unknown): string | null {
+    const limpia = String(value ?? "").trim().replace(/\s+/g, " ");
+    if (!limpia) return null;
+
+    const comparable = limpia
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+
+    return comparable === "sin categoria" ? null : limpia;
+}
+
 // Para detectar duplicados: sin mayúsculas, tildes, signos ni espacios.
 // «Cargador | HP 19.5v» = «Cargador HP 19,5V»; «Laptop.» = «Laptop»; «16 Gb» = «16GB».
 function normalizarNombreComparacion(value: string): string {
@@ -306,6 +320,15 @@ export async function createProducto(req: Request, res: Response) {
             });
         }
 
+        const categoriaLimpia = normalizarCategoria(categoria);
+
+        if (!categoriaLimpia) {
+            return res.status(400).json({
+                error: "La categoría es obligatoria",
+                message: "La categoría es obligatoria",
+            });
+        }
+
         const productoDuplicado = await buscarProductoDuplicadoPorNombre(nombreLimpio);
 
         if (productoDuplicado) {
@@ -410,7 +433,7 @@ export async function createProducto(req: Request, res: Response) {
                     costoRealRedondeado,
 
                 categoria:
-                    categoria || null,
+                    categoriaLimpia,
 
                 /*
                  * Stock sigue siendo un número entero.
@@ -644,7 +667,7 @@ export async function updateProducto(req: Request, res: Response) {
                 costoRealRedondeado,
 
             categoria:
-                categoria || null,
+                normalizarCategoria(categoria) ?? existe.categoria,
 
             stock:
                 stock !== undefined &&
@@ -695,6 +718,66 @@ export async function updateProducto(req: Request, res: Response) {
 /* ======================================
    DELETE PRODUCTO + eliminar imagen Cloudinary
 ====================================== */
+/* ======================================
+   ACTIVAR / DESACTIVAR  (PATCH /:id/activo)
+   Desactivar = deja de salir en el catálogo de cotizaciones;
+   el registro y las cotizaciones existentes no cambian.
+====================================== */
+export async function cambiarEstadoProducto(req: Request, res: Response) {
+    try {
+        const id = Number(req.params.id);
+
+        if (isNaN(id)) {
+            return res.status(400).json({ error: "ID inválido" });
+        }
+
+        const { activo } = req.body ?? {};
+
+        if (typeof activo !== "boolean") {
+            return res.status(400).json({ error: "Falta «activo» (true o false)" });
+        }
+
+        const producto = await prisma.productoGestioo.findUnique({
+            where: { id },
+            select: { id: true, nombre: true, activo: true },
+        });
+
+        if (!producto) {
+            return res.status(404).json({ error: "Producto no encontrado" });
+        }
+
+        if (producto.activo === activo) {
+            return res.json({ ok: true, data: producto });
+        }
+
+        // Al reactivar se aplica la misma regla de nombre duplicado que al crear/editar.
+        if (activo) {
+            const duplicado = await buscarProductoDuplicadoPorNombre(producto.nombre, id);
+
+            if (duplicado) {
+                return res.status(409).json({
+                    error: mensajeDuplicado(duplicado, true),
+                    duplicado: { id: duplicado.id, nombre: duplicado.nombre },
+                });
+            }
+        }
+
+        const actualizado = await prisma.productoGestioo.update({
+            where: { id },
+            data: { activo },
+            select: { id: true, nombre: true, activo: true },
+        });
+
+        return res.json({ ok: true, data: actualizado });
+    } catch (error: any) {
+        console.error("❌ Error al cambiar estado del producto:", error);
+        return res.status(500).json({
+            error: "Error al cambiar el estado del producto",
+            details: error.message,
+        });
+    }
+}
+
 export async function deleteProducto(req: Request, res: Response) {
     try {
         const id = Number(req.params.id);
@@ -708,6 +791,27 @@ export async function deleteProducto(req: Request, res: Response) {
 
         if (!producto) {
             return res.status(404).json({ error: "Producto no encontrado" });
+        }
+
+        // No se borra si está en uso: la base no tiene claves foráneas reales
+        // (relationMode = "prisma") y las cotizaciones quedarían apuntando a nada.
+        const [items, trabajos, equipos, plantillaItems, plantillaCantidades] =
+            await Promise.all([
+                prisma.cotizacionItemGestioo.count({ where: { productoId: id } }),
+                prisma.detalleTrabajoGestioo.count({ where: { productoId: id } }),
+                prisma.equipo.count({ where: { productoId: id } }),
+                prisma.cotizacionMasivaPlantillaItem.count({ where: { productoId: id } }),
+                prisma.cotizacionMasivaPlantillaCantidad.count({ where: { productoId: id } }),
+            ]);
+
+        const plantillas = plantillaItems + plantillaCantidades;
+
+        if (items + trabajos + equipos + plantillas > 0) {
+            return res.status(409).json({
+                error: `No se puede eliminar «${producto.nombre}» porque está en uso (${items} ítem(s) de cotización, ${trabajos} trabajo(s), ${equipos} equipo(s), ${plantillas} plantilla(s)).`,
+                enUso: true,
+                usos: { items, trabajos, equipos, plantillas },
+            });
         }
 
         // Si tiene imagen en Cloudinary → eliminarla
